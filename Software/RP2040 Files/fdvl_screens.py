@@ -1,0 +1,152 @@
+import time
+import math
+
+from fdvl_buttons import ButtonEvent, ButtonName, ButtonEventType
+from fdvl_display import Display
+from fdvl_rtc import RTC
+from fdvl_ticker import Ticker
+from fdvl_lightsensor import BrightnessMode
+from fdvl_buzzer import Buzzer
+
+from fdvl_rtc import RTC
+
+class Screen:
+    """
+    Abstract screen class defining four methods:
+
+    - switch_to(): called when this screen is displayed from another screen
+    - update(): called all the time, even when screen is in the background. 
+                if this function returns true, it indicates to the handler
+                that it should focus this screen.
+    - render(): called only if this is the current screen
+    - handle_button_input(): passed any button events which weren't resolved by screen handler
+    """
+    def __init__(self, display: Display):
+        self.display = display
+
+    def switch_to(self): pass
+    def render(self): pass
+    def update(self): pass
+    def handle_button_input(self, events: list[ButtonEvent]): pass
+
+class ClockScreen(Screen):
+    """
+    Default clock screen
+    
+    If holding the bottom button, it will display a rainbow effect.
+    """
+    def __init__(self, display: Display, rtc: RTC):
+        super().__init__(display)
+        self.rtc = rtc
+
+        self.effect_active = False
+    
+    def switch_to(self): pass
+
+    def render(self):
+        current_time = time.monotonic()
+        if self.effect_active:
+            self.display.show_time_with_effect(self.rtc.get_adjusted_time(), current_time)
+        else:
+            self.display.show_time(self.rtc.get_adjusted_time())
+
+    def update(self): pass
+
+    def handle_button_input(self, events):
+        event = events[0]
+        if event == ButtonEvent(ButtonName.BOTTOM, ButtonEventType.HOLD_START):
+            self.effect_active = True
+        elif event == ButtonEvent(ButtonName.BOTTOM, ButtonEventType.HOLD_END):
+            self.effect_active = False
+
+class TimerScreen(Screen):
+    """
+    Timer screen.
+
+    For every UP button press, 5 seconds are added to the timer.
+    For every DOWN button press, 1 minute is added.
+
+    When crossing through zero, the buzzer activates.
+
+    LONG PRESSING on BOTTOM resets the timer to 5 seconds.
+    It also resets automatically if the time is < -600 seconds
+    and you are off the screen.
+    """
+    def __init__(self, display: Display, ticker: Ticker, buzzer: Buzzer):
+        super().__init__(display)
+        self.ticker = ticker
+        self.buzzer = buzzer
+
+        self.reference_tick = None
+
+    def switch_to(self): 
+        if (self.reference_tick and self.reference_tick - self.ticker.get_tick() <= -600):
+            self.reference_tick = None
+
+        if self.reference_tick == None:
+            self.reference_tick = self.ticker.get_tick() + 5
+
+    def render(self):
+        timer_seconds = self.reference_tick - self.ticker.get_tick()
+
+        self.display.show_seconds(
+            timer_seconds, 
+            BrightnessMode.NORMAL, 
+            self.display.TIMER_POSITIVE_COLOR if timer_seconds > 0 else self.display.TIMER_NEGATIVE_COLOR,
+            True
+        )
+
+    def update(self) -> bool:
+        if (self.reference_tick and self.reference_tick - self.ticker.get_tick() == 0):
+            self.buzzer.buzz(3, [0.5, 0.5])
+            return True
+
+    def handle_button_input(self, events):
+        event = events[0]
+        if event == ButtonEvent(ButtonName.UP, ButtonEventType.SHORT_PRESS):
+            self.reference_tick += 5
+        elif event == ButtonEvent(ButtonName.DOWN, ButtonEventType.SHORT_PRESS):
+            self.reference_tick += 60
+        elif event == ButtonEvent(ButtonName.BOTTOM, ButtonEventType.HOLD_START):
+            self.reference_tick = self.ticker.get_tick() + 5
+
+class StopwatchScreen(Screen):
+    """
+    Stopwatch screen.
+    Pressing UP starts the stopwatch.
+    DOWN resets the stopwatch, but only if it's paused.
+    """
+    def __init__(self, display: Display, ticker: Ticker):
+        super().__init__(display)
+        self.ticker = ticker
+        self.reference_tick = 0
+        self.offset = 0
+        self.running = True
+
+    def switch_to(self):
+        self.offset = 0
+        self.reference_tick = self.ticker.get_tick()
+        self.running = True
+
+    def render(self):
+        display_seconds = self.offset 
+        if self.running:
+            display_seconds += self.ticker.get_tick() - self.reference_tick
+        self.display.show_seconds(display_seconds, BrightnessMode.NORMAL, self.display.STOPWATCH_COLOR, True)
+    
+    def update(self):
+        pass
+
+    def handle_button_input(self, events):
+        event = events[0]
+        if event == ButtonEvent(ButtonName.UP, ButtonEventType.SHORT_PRESS):
+            if self.running:
+                self.offset += self.ticker.get_tick() - self.reference_tick
+            else:
+                self.reference_tick = self.ticker.get_tick()
+            self.running = not self.running
+        elif event == ButtonEvent(ButtonName.DOWN, ButtonEventType.SHORT_PRESS):
+            if self.running:
+                return
+            self.offset = 0
+            self.reference_tick = self.ticker.get_tick()

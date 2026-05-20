@@ -1,0 +1,17 @@
+import board
+
+BTN_BOTTOM_PIN = board.GP15
+BTN_UP_PIN = board.GP14
+BTN_DOWN_PIN = board.GP13
+
+LIGHT_SENSOR_PIN = board.GP27
+
+RTC_SCL_PIN = board.GP11
+RTC_SDA_PIN = board.GP10
+
+BUZZER_PIN = board.A3
+
+CLOCK_1HZ_PIN = board.GP9
+
+DISPLAY_PIN_1 = board.GP18
+DISPLAY_PIN_2 = board.GP28
