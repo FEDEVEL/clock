@@ -30,8 +30,10 @@ class ScreenHandler:
         we shouldn't transition to another screen, if not, it passes the event
         to the current screen.
         """
-        event = events[0]
+        for event in events:
+            self._handle_event(event)
 
+    def _handle_event(self, event: ButtonEvent):
         screen_rules = self.transition_rules.get(self.current_screen, {})
 
         for rule, new_screen in screen_rules.items():
@@ -41,4 +43,4 @@ class ScreenHandler:
                 return
 
         # then we pass on the event to the screen
-        self.current_screen.handle_button_input(events)
+        self.current_screen.handle_button_input([event])

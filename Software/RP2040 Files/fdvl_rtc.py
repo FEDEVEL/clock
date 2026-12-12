@@ -30,6 +30,9 @@ class RTCTime:
         if self.mday > days[self.mon - 1]:
             self.mday = 1
             self.mon += 1
+            if self.mon > 12:
+                self.mon = 1
+                self.year += 1
 
         if self.mday < 1:
             self.mon -= 1
@@ -85,41 +88,56 @@ class RTCTime:
                 self.mon == other.mon and self.year == other.year
 
 class RTC:
+    """
+    MAX31343 real time clock.
+
+    The RTC chip always holds local STANDARD time (the setup page sends standard
+    time). get_adjusted_time() adds the daylight saving offset when DST is active.
+    """
+
+    RTC_UPDATE_INTERVAL_MS = 500
+
     def __init__(self, scl_pin, sda_pin):
         self.i2c = busio.I2C(scl_pin, sda_pin)
         self.last_updated = None
         self.cached_time = None
-        
+        self.read_errors = 0  # consecutive failed reads
+
         self.MAX31343_I2C_ADDRESS = 0x68
         self.MAX31343_R_SECONDS = 0x06
-        self.RTC_UPDATE_INTERVAL = 1.0
 
         self.dst_solving = 0 # -1 NONE, 0 US, 1 EU
 
         """
-        Since dst usually starts on the [N]th [W]eekday of some [M]onth at some [H]our, 
+        Since dst usually starts on the [N]th [W]eekday of some [M]onth at some [H]our,
         the order of the numbers in the "from" and "to" arrays is [N, W, H, M] where
-        weekday 0 is Sunday. N can be negative, in that case it means N-th to last. 
-        Months are indexed from 1.
+        weekday 0 is Sunday. N can be negative, in that case it means N-th to last.
+        Months are indexed from 1. Hours are in local STANDARD time (what the RTC holds):
+        - US: 2nd Sunday of March 02:00 -> 1st Sunday of November 02:00 daylight = 01:00 standard
+        - EU: last Sunday of March -> last Sunday of October, both at 01:00 UTC,
+              which is 02:00 standard time in Central Europe (CET). For the UK use hour 1,
+              for Eastern Europe (EET) hour 3.
         """
         self.dst_rules = [
-            {"from": [2, 0, 2, 3], "to": [1, 0, 2, 11]},
+            {"from": [2, 0, 2, 3], "to": [1, 0, 1, 11]},
             {"from": [-1, 0, 2, 3], "to": [-1, 0, 2, 10]}
         ]
+        self._dst_cache_key = None
+        self._dst_cache = None
 
         # Minutes of DST offset
         self.current_dst_offset = 0
 
-        rtc_time = self._get_time()
+        rtc_time = self._read()
         if rtc_time:
             if rtc_time.year < 2025:
                 print("Invalid RTC time detected, setting to 2025-05-29 13:21:00")
                 self.set_time(RTCTime(0, 21, 13, 4, 29, 5, 2025))
-                time.sleep(0.1)  # Brief delay to ensure RTC settles
-                rtc_time = self._get_time()
-            print("Initialization complete. Initial time: {:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}".format(
-                rtc_time.year, rtc_time.mon, rtc_time.mday,
-                rtc_time.hour, rtc_time.min, rtc_time.sec))
+                rtc_time = self.cached_time
+            if rtc_time:
+                print("Initialization complete. Initial time: {:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}".format(
+                    rtc_time.year, rtc_time.mon, rtc_time.mday,
+                    rtc_time.hour, rtc_time.min, rtc_time.sec))
         else:
             print("Initialization failed: Could not read RTC")
 
@@ -130,23 +148,15 @@ class RTC:
     def bin2bcd(self, val):
         """Convert binary to BCD."""
         return ((val // 10) << 4) | (val % 10)
-    
-    def _get_time(self) -> RTCTime:
-        """
-        Returns time WITHOUT DST OFFSET. Only to be used privately in this class.
-        Also returns cached time if it's cached.
-        """
-        if self.cached_time:
-            return self.cached_time
-        return self.update(0)
-    
+
     def get_adjusted_time(self):
         """
         Public method for getting the real time, adjusted by the DST offset.
+        Returns None if the RTC has never been read successfully.
         """
-        if self.cached_time:
-            return self.cached_time.add_minutes(self.current_dst_offset)
-        return self.update(0).add_minutes(self.current_dst_offset)
+        if self.cached_time is None:
+            return None
+        return self.cached_time.add_minutes(self.current_dst_offset)
 
 
     """
@@ -163,7 +173,7 @@ class RTC:
         if month == 2 and self.is_leap_year(year):
             return 29
 
-        return days[month]
+        return days[month - 1]
 
     def weekday(self, day, month, year):
         # Sakamoto's algorithm
@@ -188,17 +198,23 @@ class RTC:
 
         return RTCTime(0, 0, hour, wanted_day, matches[number], month, year)
 
+    def dst_period(self, year):
+        """(start, end) of DST in standard time for the current rule, cached per year."""
+        key = (self.dst_solving, year)
+        if self._dst_cache_key != key:
+            data = self.dst_rules[self.dst_solving]
+            start = self.find_nth_wday_of_month(data["from"][0], data["from"][1], data["from"][2], data["from"][3], year)
+            end = self.find_nth_wday_of_month(data["to"][0], data["to"][1], data["to"][2], data["to"][3], year)
+            self._dst_cache = (start, end)
+            self._dst_cache_key = key
+        return self._dst_cache
+
     def resolve_dst_offset(self):
-        if self.dst_solving == -1:
+        if self.dst_solving == -1 or self.cached_time is None:
             self.current_dst_offset = 0
             return
-        
-        data = self.dst_rules[self.dst_solving]
-        
-        start = self.find_nth_wday_of_month(data["from"][0], data["from"][1], data["from"][2], data["from"][3], self.cached_time.year)
-        end = self.find_nth_wday_of_month(data["to"][0], data["to"][1], data["to"][2], data["to"][3], self.cached_time.year)
 
-        print(start.mon, start.mday, start.hour)
+        start, end = self.dst_period(self.cached_time.year)
 
         if self.cached_time.is_after(start) and self.cached_time.is_before(end):
             self.current_dst_offset = 60
@@ -206,69 +222,87 @@ class RTC:
             self.current_dst_offset = 0
 
 
-    def update(self, current_time: float):
-        """Read time and date from MAX31343, retry once if failed."""
-
-        # keep track of last clock update so we don't constantly read the RTC
-        if self.cached_time and current_time - self.last_updated < self.RTC_UPDATE_INTERVAL:
-            print(f"{self.cached_time.mday}.{self.cached_time.mon}.{self.cached_time.year}")
-            return self.cached_time
-
+    def _read(self):
+        """Read time and date from the MAX31343. Returns None if the read failed."""
         for _ in range(2):
             if self.i2c.try_lock():
                 try:
                     write_buf = bytearray([self.MAX31343_R_SECONDS])
                     read_buf = bytearray(7)
                     self.i2c.writeto_then_readfrom(self.MAX31343_I2C_ADDRESS, write_buf, read_buf)
-                    
-                    sec = self.bcd2bin(read_buf[0] & 0x7F)
-                    min = self.bcd2bin(read_buf[1] & 0x7F)
-                    hour = self.bcd2bin(read_buf[2] & 0x3F)
-                    day = self.bcd2bin(read_buf[3] & 0x07) - 1
-                    date = self.bcd2bin(read_buf[4] & 0x3F)
-                    month = self.bcd2bin(read_buf[5] & 0x1F)
-                    century = (read_buf[5] & 0x80) >> 7
-                    year = self.bcd2bin(read_buf[6])
-                    base_year = 2000 if century else 1900
-                    full_year = base_year + year
-
-                    self.cached_time = RTCTime(sec, min, hour, day, date, month, full_year)
-                    self.last_updated = current_time
-
-                    # resolve DST offset when switching between hours
-                    # this might theoretically not trigger but
-                    # that will have to be resolved later
-                    if self.cached_time.min == 0 and self.cached_time.sec == 0:
-                        self.resolve_dst_offset()
-
-                    return self.cached_time
+                except OSError as e:
+                    if self.read_errors == 0:
+                        print("RTC read failed:", e)
+                    self.read_errors += 1
+                    continue
                 finally:
                     self.i2c.unlock()
-            time.sleep(0.1)
+
+                sec = self.bcd2bin(read_buf[0] & 0x7F)
+                min = self.bcd2bin(read_buf[1] & 0x7F)
+                hour = self.bcd2bin(read_buf[2] & 0x3F)
+                day = self.bcd2bin(read_buf[3] & 0x07) - 1
+                date = self.bcd2bin(read_buf[4] & 0x3F)
+                month = self.bcd2bin(read_buf[5] & 0x1F)
+                century = (read_buf[5] & 0x80) >> 7
+                year = self.bcd2bin(read_buf[6])
+                base_year = 2000 if century else 1900
+
+                if not (1 <= month <= 12 and 1 <= date <= 31 and hour < 24 and min < 60 and sec < 60):
+                    print("RTC returned an invalid time")
+                    self.read_errors += 1
+                    continue
+
+                if self.read_errors:
+                    print("RTC read OK again after", self.read_errors, "errors")
+                self.read_errors = 0
+                self.cached_time = RTCTime(sec, min, hour, day, date, month, base_year + year)
+                self.resolve_dst_offset()
+                return self.cached_time
         return None
-    
+
+    def update(self, now_ms: int, force: bool = False):
+        """
+        Read the RTC at most every RTC_UPDATE_INTERVAL_MS (now_ms from fdvl_time.now_ms()).
+        If the read fails, the last known time is kept.
+        """
+        if not force and self.last_updated is not None and \
+                now_ms - self.last_updated < self.RTC_UPDATE_INTERVAL_MS:
+            return self.cached_time
+        self.last_updated = now_ms
+        self._read()
+        return self.cached_time
+
     def update_settings(self, dst_mode):
         self.dst_solving = dst_mode
         self.resolve_dst_offset()
 
-    def set_time(self, time: RTCTime):
-        """Set RTC time in BCD format."""
-        if self.i2c.try_lock():
-            try:
-                write_buf = bytearray(8)
-                write_buf[0] = self.MAX31343_R_SECONDS
-                write_buf[1] = self.bin2bcd(time.sec)
-                write_buf[2] = self.bin2bcd(time.min)
-                write_buf[3] = self.bin2bcd(time.hour)
-                write_buf[4] = self.bin2bcd(time.wday + 1)
-                write_buf[5] = self.bin2bcd(time.mday)
-                write_buf[6] = self.bin2bcd(time.mon)
-                if time.year >= 2000:
-                    write_buf[6] |= 0x80  # Set century bit
-                    write_buf[7] = self.bin2bcd(time.year - 2000)
-                else:
-                    write_buf[7] = self.bin2bcd(time.year - 1900)
-                self.i2c.writeto(self.MAX31343_I2C_ADDRESS, write_buf)
-            finally:
-                self.i2c.unlock()
-                self.resolve_dst_offset()
+    def set_time(self, time: RTCTime) -> bool:
+        """Set RTC time (local standard time). Returns True if it was written."""
+        write_buf = bytearray(8)
+        write_buf[0] = self.MAX31343_R_SECONDS
+        write_buf[1] = self.bin2bcd(time.sec)
+        write_buf[2] = self.bin2bcd(time.min)
+        write_buf[3] = self.bin2bcd(time.hour)
+        write_buf[4] = self.bin2bcd(time.wday + 1)
+        write_buf[5] = self.bin2bcd(time.mday)
+        write_buf[6] = self.bin2bcd(time.mon)
+        if time.year >= 2000:
+            write_buf[6] |= 0x80  # Set century bit
+            write_buf[7] = self.bin2bcd(time.year - 2000)
+        else:
+            write_buf[7] = self.bin2bcd(time.year - 1900)
+
+        for _ in range(2):
+            if self.i2c.try_lock():
+                try:
+                    self.i2c.writeto(self.MAX31343_I2C_ADDRESS, write_buf)
+                except OSError as e:
+                    print("RTC write failed:", e)
+                    continue
+                finally:
+                    self.i2c.unlock()
+                # read back so the display and the DST offset use the new time at once
+                self._read()
+                return True
+        return False

@@ -63,12 +63,14 @@ class Display:
         self.TIMER_NEGATIVE_COLOR = ColorSettings(r = 255, g = 0, b = 0)
         self.STOPWATCH_COLOR = ColorSettings(r = 0, g = 0, b = 255)
         self.NIGHT_COLOR = ColorSettings(r = 255, g = 0, b = 0) #RGB NIGHT MODE COLOR
-        self.NIGHT_COLOR_HOURS_START = 22 #HOUR OF NIGHT MODE START, INCLUDING
-        self.NIGHT_COLOR_MINUTES_START = 0 #MINUTE OF NIGHT MODE START, INCLUDING
-        self.NIGHT_COLOR_HOURS_END = 5 #HOUR OF NIGHT MODE END, INCLUDING
-        self.NIGHT_COLOR_MINUTES_END = 0 #MINUTE OF NIGHT MODE START, INCLUDING
+        # Night color is used from START (inclusive) until END (exclusive), and the
+        # window may cross midnight, e.g. 22:00 -> 05:00. START == END disables it.
+        self.NIGHT_COLOR_HOURS_START = 22
+        self.NIGHT_COLOR_MINUTES_START = 0
+        self.NIGHT_COLOR_HOURS_END = 5
+        self.NIGHT_COLOR_MINUTES_END = 0
         self.OFF = ColorSettings(r = 0, g = 0, b = 0)
-        self.DOTS_ALWAYS_ON = True
+        self.DOTS_ALWAYS_ON = False
 
         self.pixels1 = neopixel.NeoPixel(pin1, self.NUM_LEDS_CHAIN1, pixel_order=self.PIXEL_ORDER, auto_write=False)
         self.pixels2 = neopixel.NeoPixel(pin2, self.NUM_LEDS_CHAIN2, pixel_order=self.PIXEL_ORDER, auto_write=False)
@@ -100,7 +102,7 @@ class Display:
         m_tens = small // 10
         m_units = small % 10
         
-        if (brightness_mode):
+        if brightness_mode is not None:
             self.set_brightness(brightness_mode)
         else:
             self.set_brightness(self.light_sensor.get_brightness())
@@ -153,11 +155,31 @@ class Display:
         hours = rtc_time.hour
         minutes = rtc_time.min
 
-        color = self.DEFAULT_COLOR
-        if hours >= self.NIGHT_COLOR_HOURS_START and hours <= self.NIGHT_COLOR_HOURS_END and minutes >= self.NIGHT_COLOR_MINUTES_START and minutes <= self.NIGHT_COLOR_MINUTES_END:
-            color = self.NIGHT_COLOR
+        color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.DEFAULT_COLOR
 
         self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode)
+
+    def is_night(self, hours, minutes):
+        """True if hours:minutes is inside the night color window (which may cross midnight)."""
+        now = hours * 60 + minutes
+        start = self.NIGHT_COLOR_HOURS_START * 60 + self.NIGHT_COLOR_MINUTES_START
+        end = self.NIGHT_COLOR_HOURS_END * 60 + self.NIGHT_COLOR_MINUTES_END
+        if start == end:
+            return False
+        if start < end:
+            return start <= now < end
+        return now >= start or now < end
+
+    def show_no_time(self):
+        """Shown while the RTC has never been read successfully: --:--"""
+        self.set_brightness(self.light_sensor.get_brightness())
+        for start_idx in (0, 7, 14, 21):
+            self.display_digit(self.pixels1, '-', start_idx, self.DEFAULT_COLOR)
+        self.pixels2[0] = self.OFF.to_tuple()
+        self.pixels2[1] = self.OFF.to_tuple()
+        self.pixels2[2] = self.OFF.to_tuple()
+        self.pixels1.show()
+        self.pixels2.show()
 
     def show_seconds(self, seconds: int, brightness_mode: BrightnessMode, color: ColorSettings, dots_always_on: False):
         """
@@ -187,7 +209,7 @@ class Display:
             self.display_numbers(hours, minutes, dots_always_on, color, brightness_mode)
 
     def show_time_with_effect(self, rtc_time: RTCTime, effect_time):
-        """Display HH:MM with snake rainbow effect."""
+        """Display HH:MM with snake rainbow effect. effect_time: seconds (float, kept small)."""
         if not rtc_time:
             return
         hours = rtc_time.hour
@@ -271,6 +293,6 @@ class Display:
             if (2, i) not in led_map:
                 self.pixels2[i] = self.OFF.to_tuple()
 
-        self.set_brightness("NORMAL")  # Effect uses normal brightness
+        self.set_brightness(BrightnessMode.NORMAL)  # Effect uses normal brightness
         self.pixels1.show()
         self.pixels2.show()

@@ -1,15 +1,16 @@
-import time
 import digitalio # type: ignore
 import microcontroller
 
+from fdvl_time import now_ms
+
 class ButtonName:
-    BOTTOM = 0,
-    UP = 1,
+    BOTTOM = 0
+    UP = 1
     DOWN = 2
 
 class ButtonEventType:
-    SHORT_PRESS = 0,
-    HOLD_START = 1,
+    SHORT_PRESS = 0
+    HOLD_START = 1
     HOLD_END = 2
 
 class Button:
@@ -44,9 +45,10 @@ class ButtonEvent:
 class ButtonState:
     """
     Internal button representation used by the ButtonHandler.
+    Times are integer milliseconds from fdvl_time.now_ms().
     """
-    def __init__(self, name: ButtonName, pin: digitalio.DigitalInOut, pressed: bool, 
-                 pressed_changed_at: float | None, pressed_stable_since: float | None):
+    def __init__(self, name: ButtonName, pin: digitalio.DigitalInOut, pressed: bool,
+                 pressed_changed_at: int, pressed_stable_since):
         self.name = name
         self.pin = pin
         self.pressed = pressed
@@ -61,24 +63,22 @@ class ButtonHandler:
     a list of ButtonEvents which happened.
     """
 
-    # stabilize pull ups globally
-
-    DEBOUNCE_TIME = 0.05  # 50ms
-    MAX_PRESS_TIME = 0.3  # Max time for short press
-    MIN_HOLD_TIME = 0.5  # Min time for long press
-    DIAG_LOG_TIME = 0.0  # Disable diagnostic logs
+    DEBOUNCE_MS = 50
+    MAX_PRESS_MS = 300  # Max time for short press
+    MIN_HOLD_MS = 500  # Min time for long press
 
     def __init__(self, buttons: list[Button], callback):
         self.callback = callback #  would be Callable[[list[ButtonEvent]]]
-        self.buttons = [] # map of buttonName -> ButtonState object
+        self.buttons = [] # list of ButtonState objects
 
         # register buttons
+        now = now_ms()
         for b in buttons:
             btn_io = digitalio.DigitalInOut(b.pin)
             btn_io.direction = digitalio.Direction.INPUT
             btn_io.pull = digitalio.Pull.UP
 
-            self.buttons.append(ButtonState(b.name, btn_io, False, time.monotonic(), time.monotonic()))
+            self.buttons.append(ButtonState(b.name, btn_io, False, now, now))
 
     def send_events(self, e: list[ButtonEvent]):
         """
@@ -89,35 +89,36 @@ class ButtonHandler:
 
     def update(self):
         events = []
-        current_time = time.monotonic()
+        current_time = now_ms()
         for b in self.buttons:
             last_state = b.pressed
             current_state = not b.pin.value
 
             if (current_state == last_state):
-                if current_time - b.pressed_changed_at > self.DEBOUNCE_TIME:
+                if current_time - b.pressed_changed_at > self.DEBOUNCE_MS:
                     b.pressed_stable_since = b.pressed_changed_at
 
             # pressed or released button, or debounce
             if (current_state != last_state):
                 # button was released and was stable
-                if not current_state and b.pressed_stable_since:
+                if not current_state and b.pressed_stable_since is not None:
                     press_duration = current_time - b.pressed_stable_since
-                    if press_duration < self.MAX_PRESS_TIME:
+                    if press_duration < self.MAX_PRESS_MS:
                         events.append(ButtonEvent(b.name, ButtonEventType.SHORT_PRESS))
-                    elif press_duration > self.MIN_HOLD_TIME:
+                    elif press_duration > self.MIN_HOLD_MS:
                         events.append(ButtonEvent(b.name, ButtonEventType.HOLD_END))
                 b.pressed_changed_at = current_time
                 b.pressed_stable_since = None
                 b.pressed = current_state
                 b.hold_confirmed = False
             else:
-                if current_state and b.pressed_stable_since:
+                if current_state and b.pressed_stable_since is not None:
                     press_duration = current_time - b.pressed_stable_since
-                    if press_duration > self.MIN_HOLD_TIME and not b.hold_confirmed:
+                    if press_duration > self.MIN_HOLD_MS and not b.hold_confirmed:
                         events.append(ButtonEvent(b.name, ButtonEventType.HOLD_START))
                         b.hold_confirmed = True
 
         if len(events) > 0:
-            print(events[0].button, events[0].event_type)
+            for e in events:
+                print("button", e.button, "event", e.event_type)
             self.send_events(events)

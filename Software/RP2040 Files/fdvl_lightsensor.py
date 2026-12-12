@@ -5,9 +5,9 @@ class BrightnessMode:
     How bright is the display supposed to be. The actual brightness is set 
     in fdvl_display.py based on the user settings.
     """
-    OFF = 0,
-    DARK = 1,
-    NORMAL = 2,
+    OFF = 0
+    DARK = 1
+    NORMAL = 2
     BRIGHT = 3
 
 class LightSensor:

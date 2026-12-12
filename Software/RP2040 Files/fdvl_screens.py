@@ -1,14 +1,10 @@
-import time
-import math
-
+from fdvl_time import now_ms
 from fdvl_buttons import ButtonEvent, ButtonName, ButtonEventType
 from fdvl_display import Display
 from fdvl_rtc import RTC
 from fdvl_ticker import Ticker
 from fdvl_lightsensor import BrightnessMode
 from fdvl_buzzer import Buzzer
-
-from fdvl_rtc import RTC
 
 class Screen:
     """
@@ -44,11 +40,15 @@ class ClockScreen(Screen):
     def switch_to(self): pass
 
     def render(self):
-        current_time = time.monotonic()
-        if self.effect_active:
-            self.display.show_time_with_effect(self.rtc.get_adjusted_time(), current_time)
+        rtc_time = self.rtc.get_adjusted_time()
+        if rtc_time is None:
+            self.display.show_no_time()
+        elif self.effect_active:
+            # keep the float small: CircuitPython floats lose precision on big numbers
+            effect_time = (now_ms() % 1000000) / 1000
+            self.display.show_time_with_effect(rtc_time, effect_time)
         else:
-            self.display.show_time(self.rtc.get_adjusted_time())
+            self.display.show_time(rtc_time)
 
     def update(self): pass
 
@@ -66,7 +66,8 @@ class TimerScreen(Screen):
     For every UP button press, 5 seconds are added to the timer.
     For every DOWN button press, 1 minute is added.
 
-    When crossing through zero, the buzzer activates.
+    When crossing through zero, the buzzer plays the alarm pattern from the
+    settings and the timer screen takes focus (once).
 
     LONG PRESSING on BOTTOM resets the timer to 5 seconds.
     It also resets automatically if the time is < -600 seconds
@@ -78,6 +79,7 @@ class TimerScreen(Screen):
         self.buzzer = buzzer
 
         self.reference_tick = None
+        self.alarm_done = False
 
     def switch_to(self): 
         if (self.reference_tick and self.reference_tick - self.ticker.get_tick() <= -600):
@@ -97,9 +99,17 @@ class TimerScreen(Screen):
         )
 
     def update(self) -> bool:
-        if (self.reference_tick and self.reference_tick - self.ticker.get_tick() == 0):
-            self.buzzer.buzz(3, [0.5, 0.5])
+        if self.reference_tick is None:
+            return False
+        remaining = self.reference_tick - self.ticker.get_tick()
+        if remaining > 0:
+            self.alarm_done = False
+            return False
+        if remaining == 0 and not self.alarm_done:
+            self.alarm_done = True
+            self.buzzer.alarm()
             return True
+        return False
 
     def handle_button_input(self, events):
         event = events[0]

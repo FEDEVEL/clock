@@ -488,6 +488,8 @@
                   console.log("Received settings from board:", data.settings); // <-- ADDED LINE
                   updateFormWithSettings(data.settings);
                   console.log("Form populated from board settings.");
+                } else if ("ok" in data) {
+                  handleReply(data);
                 } else {
                   console.log("Received:", data);
                 }
@@ -500,6 +502,35 @@
       } catch (err) {
         console.error("Read error:", err);
         changeConnectedState(false);
+      }
+    }
+
+    // Replies {"ok": true/false, "command": ..., "error": ...} to set_settings / set_time
+    let pendingReply = null;
+
+    function waitForReply(command, successText) {
+      if (pendingReply) clearTimeout(pendingReply.timer);
+      pendingReply = {
+        command,
+        successText,
+        timer: setTimeout(() => {
+          pendingReply = null;
+          alert("No answer from the clock. Is the clock firmware up to date?");
+        }, 3000)
+      };
+    }
+
+    function handleReply(data) {
+      console.log("Reply from board:", data);
+      const pending = pendingReply && pendingReply.command === data.command ? pendingReply : null;
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingReply = null;
+      }
+      if (!data.ok) {
+        alert("The clock reported a problem: " + (data.error || "unknown error"));
+      } else if (pending) {
+        alert(pending.successText);
       }
     }
 
@@ -583,10 +614,10 @@
       const settings = collectSettings();
       settings.command = "set_settings";
       const message = JSON.stringify(settings) + "\n";
+      waitForReply("set_settings", "Settings saved on the clock.");
       await writer.write(encoder.encode(message));
 
       console.log("Sent settings:", message);
-      alert("Settings sent to device.");
     }
 
     async function syncTime() {
@@ -626,8 +657,8 @@
 
         console.log(timeData);
 
+        waitForReply("set_time", "Time synchronized.");
         await writer.write(encoder.encode(JSON.stringify(timeData) + "\n"));
-        alert(`Time synchronized`);
       } catch (err) {
         console.error("Time sync failed:", err);
         alert("Failed to sync time.");
