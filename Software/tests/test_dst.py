@@ -49,35 +49,28 @@ def rtc_cls():
 
 
 def make_rtc(rtc_cls, mode, std):
+    """An RTC object (built by its real __init__ on a dummy I2C bus) holding ``std``."""
     m = rtc_cls
-    rtc = m.RTC.__new__(m.RTC)  # skip __init__ (no I2C)
-    rtc.dst_solving = mode
-    rtc.current_dst_offset = 0
-    rtc.cached_time = m.RTCTime(std.second, std.minute, std.hour, (std.weekday() + 1) % 7,
-                                std.day, std.month, std.year)
-    # rules exactly as the firmware sets them in RTC.__init__
-    src = m.RTC.__init__.__code__
-    probe = m.RTC.__new__(m.RTC)
-    probe.__dict__.update(_init_rules(m))
-    rtc.dst_rules = probe.dst_rules
-    return rtc
 
-
-def _init_rules(m):
-    """Run RTC.__init__ with a dummy I2C bus to obtain the configured DST rules."""
     class _Bus:
-        def try_lock(self): return False
-        def unlock(self): pass
-    orig = m.busio.I2C
+        def try_lock(self):
+            return False
+
+        def unlock(self):
+            pass
+
+    orig_i2c, orig_sleep = m.busio.I2C, m.time.sleep
     try:
         m.busio.I2C = lambda scl, sda: _Bus()
         m.time.sleep = lambda s: None
         rtc = m.RTC(None, None)
-    except Exception:
-        rtc = None
     finally:
-        m.busio.I2C = orig
-    return {"dst_rules": rtc.dst_rules}
+        m.busio.I2C, m.time.sleep = orig_i2c, orig_sleep
+    rtc.dst_solving = mode
+    rtc.current_dst_offset = 0
+    rtc.cached_time = m.RTCTime(std.second, std.minute, std.hour, (std.weekday() + 1) % 7,
+                                std.day, std.month, std.year)
+    return rtc
 
 
 def sample_times(mode, year):

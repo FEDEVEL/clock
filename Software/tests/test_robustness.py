@@ -74,3 +74,81 @@ def test_runs_for_a_simulated_hour(make_emu):
     emu.run(3602)
     assert_alive(emu)
     assert emu.display.digits_str == "1230"
+
+
+def test_shows_dashes_without_rtc(make_emu):
+    emu = make_emu(rtc_present=False, settings=settings())
+    emu.run(2)
+    assert emu.display.digits_str == "----"
+
+
+def test_rtc_plugged_back_shows_time(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), rtc_present=False, settings=settings())
+    emu.run(2)
+    emu.hw.rtc.present = True
+    emu.run(2)
+    assert emu.display.digits_str == "1200"
+
+
+def test_repeated_errors_in_loop_restart_the_board(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings())
+    emu.run(1)
+
+    def broken(*a, **kw):
+        raise RuntimeError("simulated bug")
+    emu.fw("display").show_time = broken  # every frame fails from now on
+    emu.run(10)
+    assert any(reason == "microcontroller.reset()" for _, reason in emu.resets), emu.resets
+    assert "simulated bug" in emu.console
+    emu.run(3)
+    assert_alive(emu)  # after the restart the (unpatched) firmware runs normally
+    assert emu.display.digits_str == "1200"
+
+
+def test_single_error_does_not_stop_the_clock(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings())
+    emu.run(1)
+    display = emu.fw("display")
+    original = display.show_time
+    calls = {"n": 0}
+
+    def flaky(*a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise RuntimeError("one-off glitch")
+        return original(*a, **kw)
+    display.show_time = flaky
+    emu.run(3)
+    assert not emu.resets
+    assert_alive(emu)
+
+
+def test_hang_is_caught_by_the_watchdog(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings())
+    emu.run(1)
+    ticker = emu.fw("ticker")
+
+    def hang():
+        while True:  # stuck, but still touching hardware (like waiting for a pin)
+            ticker.swo.value
+    ticker.update = hang
+    emu.run(12)
+    assert any(reason == "watchdog" for _, reason in emu.resets), emu.resets
+    emu.run(2)
+    assert_alive(emu)
+    assert emu.display.digits_str == "1200"
+
+
+def test_startup_failure_restarts_after_delay(make_emu):
+    """If something fails before the main loop, code.py waits 10 s and resets the board."""
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings(), start=False)
+    real_device = emu.hw.i2c_device
+    emu.hw.i2c_device = lambda addr: (_ for _ in ()).throw(RuntimeError("bus stuck"))
+    emu._start_firmware()
+    emu.run(5)
+    assert not emu.resets and "bus stuck" in emu.console
+    emu.hw.i2c_device = real_device
+    emu.run(8)
+    assert emu.resets
+    emu.run(2)
+    assert_alive(emu)

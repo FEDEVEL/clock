@@ -20,6 +20,7 @@ Typical use::
 
 import builtins
 import datetime
+import os
 import heapq
 import json
 import pathlib
@@ -66,7 +67,7 @@ class Emulator:
         loop_overhead virtual seconds of CPU time added to every time.sleep() call
         hold_at_boot  buttons held down when the clock is powered (e.g. ("BOTTOM",))
         """
-        self.firmware_dir = pathlib.Path(firmware_dir or DEFAULT_FIRMWARE_DIR)
+        self.firmware_dir = pathlib.Path(firmware_dir or os.environ.get("CLOCK_FIRMWARE_DIR") or DEFAULT_FIRMWARE_DIR)
         self.t = 0.0
         self.precision = precision
         self.loop_overhead = loop_overhead
@@ -269,6 +270,9 @@ class Emulator:
                 print("[{:10.3f}] FIRMWARE CRASH\n{}".format(self.t, tb))
             self._exit = ("crash", tb)
         finally:
+            if self._exit and self._exit[0] in ("crash", "done"):
+                # CircuitPython stops the watchdog when code.py ends (crash or normal end)
+                self.watchdog_deadline = None
             self.phase = "off"
             self._alive = False
             self._ctl_sem.release()
@@ -407,8 +411,15 @@ class Emulator:
             print("[{:10.3f}] # {}".format(self.t, text))
 
     def fw(self, name):
-        """A global from code.py, e.g. emu.fw('screen_handler')."""
-        return self.code_globals[name]
+        """
+        A firmware object from code.py, e.g. emu.fw('screen_handler'): looked up in
+        code.py's ``objects`` dict if it has one, otherwise in its globals.
+        """
+        g = self.code_globals or {}
+        objects = g.get("objects")
+        if isinstance(objects, dict) and name in objects:
+            return objects[name]
+        return g[name]
 
     @property
     def crashed(self):
