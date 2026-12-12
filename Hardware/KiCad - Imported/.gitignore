@@ -1,0 +1,16 @@
+# KiCad backups and temporary files (works for any project name)
+*-backups/
+.history/
+_autosave-*
+*.bak
+*-bak
+*.kicad_prl
+fp-info-cache
+*.lck
+
+# Generated reports
+*.rpt
+
+# Outputs: ignore everything except folders ending in "- Ordered"
+Outputs/*
+!Outputs/*- Ordered*/
