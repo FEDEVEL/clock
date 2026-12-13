@@ -1,1 +1,8 @@
 __pycache__/
+# bench tools: working data and local installs (curated results go to Measurements/)
+/data/
+/tools/node_modules/
+__pycache__/
+.venv/
+/Measurements/
+/tools/

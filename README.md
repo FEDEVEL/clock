@@ -17,13 +17,40 @@ Why I designed this clock?
 - I often need a simple timer or stopwatch for example when cooking
 
 # What is in this github repository
-You will find here all the files you need to build this clock.
+You will find here all the files you need to build this clock, and an emulator with automated tests for the firmware.
+
+| Folder | What is inside |
+|---|---|
+| [Hardware](Hardware) | Schematic (PDF), EasyEDA source, KiCad import, manufacturing files |
+| [Software/RP2040 Files](Software/RP2040%20Files) | Clock firmware (CircuitPython) and `clock_setup.html`, the settings page. Detailed manual: [README](Software/RP2040%20Files/README.md) |
+| [Software](Software) | CircuitPython image and how to flash: [README](Software/README.md) |
+| [Software/emulator](Software/emulator), [Software/tests](Software/tests) | Runs the firmware on a computer, with automated tests (`cd Software && python -m pytest`) |
 
 # Schematic and PCB
 If you just would like to open and have a look at the Schematic and PCB, you can do it directly in your browser, here: https://oshwlab.com/robertferanec/clock/
 
 # User Manual (How to use this clock)
-The clock has three modes: Clock, Stopwatch and Timer. To switch between the modes press the buttons. The clock has battery backed RTC to keep the time always accurate. A simple web interface can be used to change default settings. I will write more detialed manual if there is interest. 
+**First time:** flash CircuitPython and copy the firmware to the clock, see [Software/README.md](Software/README.md).
+
+**Buttons** (`UP`, `DOWN`, `BOTTOM`):
+- **Clock** (start screen): shows the time; brightness follows the room light. Hold `BOTTOM` for a rainbow effect.
+- **Timer**: press `UP` from the clock. `UP` +5 s, `DOWN` +1 min, hold `BOTTOM` to reset, `BOTTOM` back to the clock. It beeps at zero, even in the background.
+- **Stopwatch**: press `DOWN` from the clock. `UP` start/pause, `DOWN` reset (when paused), `BOTTOM` back.
+
+**Settings and time:** connect the clock to a computer (without holding `BOTTOM`) and open
+`Software/RP2040 Files/clock_setup.html` in Chrome or Edge. Choose the clock's port (the second one),
+then you can:
+- set the time: the clock gets the computer's time and time zone, including summer/winter time changes for the next 20 years (anywhere in the world), and can sync automatically on every connect;
+- set colors, brightness for bright/normal/dark rooms, a night color, and a wake-up display (the digits slowly change color before your wake-up time);
+- see the clock's event log (restarts, power cuts, time corrections).
+
+**Good to know:**
+- The RTC has a backup battery, so the time is kept without USB power.
+- On a computer's USB port the whole clock stays under 500 mA (USB 2.0); on a charger under 1 A. Very bright settings are dimmed automatically.
+- Settings are stored in a power-safe way: unplugging the clock at any moment cannot damage its program.
+- The light sensor's pull-up resistor can be 10 kΩ or 100 kΩ; the firmware detects which one is fitted.
+
+All details, settings and commands: [Software/RP2040 Files/README.md](Software/RP2040%20Files/README.md).
 
 # License
 Clock © 2025 by FEDEVEL is licensed under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-nc-sa/4.0/?ref=chooser-v1). For commercial use, contact me at info@fedevel.com 
