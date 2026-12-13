@@ -17,6 +17,8 @@ class Screen:
     - render(): called only if this is the current screen
     - handle_button_input(): passed any button events which weren't resolved by screen handler
     """
+    NAME = "screen"  # reported by the "status" serial command
+
     def __init__(self, display: Display):
         self.display = display
 
@@ -31,6 +33,8 @@ class ClockScreen(Screen):
     
     If holding the bottom button, it will display a rainbow effect.
     """
+    NAME = "clock"  # reported by the "status" serial command
+
     def __init__(self, display: Display, rtc: RTC):
         super().__init__(display)
         self.rtc = rtc
@@ -73,6 +77,8 @@ class TimerScreen(Screen):
     It also resets automatically if the time is < -600 seconds
     and you are off the screen.
     """
+    NAME = "timer"  # reported by the "status" serial command
+
     def __init__(self, display: Display, ticker: Ticker, buzzer: Buzzer):
         super().__init__(display)
         self.ticker = ticker
@@ -126,6 +132,8 @@ class StopwatchScreen(Screen):
     Pressing UP starts the stopwatch.
     DOWN resets the stopwatch, but only if it's paused.
     """
+    NAME = "stopwatch"  # reported by the "status" serial command
+
     def __init__(self, display: Display, ticker: Ticker):
         super().__init__(display)
         self.ticker = ticker

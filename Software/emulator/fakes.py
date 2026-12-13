@@ -101,13 +101,30 @@ def make_modules(emu):
     def mc_reset():
         emu.request_reset("microcontroller.reset()")
 
+    class ResetReason:
+        POWER_ON = "microcontroller.ResetReason.POWER_ON"
+        SOFTWARE = "microcontroller.ResetReason.SOFTWARE"
+        WATCHDOG = "microcontroller.ResetReason.WATCHDOG"
+        RESET_PIN = "microcontroller.ResetReason.RESET_PIN"
+
+    class _Cpu:
+        temperature = 27.0
+        frequency = 125_000_000
+        voltage = 3.3
+        uid = bytearray(b"\xe6\x61\x38\x52\x83\x1a\x2b\x3c")
+
+        @property
+        def reset_reason(self):
+            return getattr(ResetReason, emu.last_reset_reason)
+
     microcontroller = _module(
         "microcontroller",
         Pin=Pin,
         watchdog=WatchDogTimer(),
         nvm=emu.nvm,
         reset=mc_reset,
-        cpu=types.SimpleNamespace(temperature=27.0, frequency=125_000_000, voltage=3.3),
+        cpu=_Cpu(),
+        ResetReason=ResetReason,
     )
     watchdog = _module("watchdog", WatchDogMode=WatchDogMode, WatchDogTimeout=WatchDogTimeout)
 
@@ -392,12 +409,80 @@ def make_modules(emu):
             strip.brightness = self._brightness
             strip.shows += 1
             strip.last_show = emu.t
+            if strip.first_show_phase is None:
+                strip.first_show_phase = emu.phase
             emu.on_show()
 
         def deinit(self):
             release(self._pin)
 
     neopixel = _module("neopixel", NeoPixel=NeoPixel, GRB="GRB", RGB="RGB")
+
+    # ------------------------------------------------------------ neopixel_write (built-in)
+    def neopixel_write(dio, buf):
+        """Send raw GRB bytes on a DigitalInOut that is an output (as on CircuitPython)."""
+        if not isinstance(dio, DigitalInOut):
+            raise TypeError("expected DigitalInOut")
+        dio._check()
+        if dio._direction != Direction.OUTPUT:
+            raise ValueError("Pin must be an output")
+        data = bytes(buf)
+        n = len(data) // 3
+        emu.advance(n * hwmod.COST_PIXEL)
+        name = dio._pin.name
+        strip = hw.strips.get(name)
+        if strip is None or strip.n < n:
+            strip = hw.strips[name] = hwmod.Strip(name, n)
+        pixels = [(data[3 * i + 1], data[3 * i], data[3 * i + 2]) for i in range(n)]
+        strip.raw = pixels + strip.raw[n:]
+        strip.brightness = 1.0
+        strip.shows += 1
+        strip.last_show = emu.t
+        if strip.first_show_phase is None:
+            strip.first_show_phase = emu.phase
+        emu.on_show()
+
+    neopixel_write_mod = _module("neopixel_write", neopixel_write=neopixel_write)
+
+    # ------------------------------------------------------------ countio
+    class Edge:
+        RISE, FALL, RISE_AND_FALL = "RISE", "FALL", "RISE_AND_FALL"
+
+    class Counter:
+        """Hardware edge counter. Only the RTC's 1 Hz SQW pin is modelled: its rising edge
+        is the RTC's second change, so the count follows the RTC's whole seconds."""
+        def __init__(self, pin, *, edge=Edge.FALL, pull=None):
+            claim(pin, self)
+            self._pin = pin
+            self._count = 0
+            self._last = self._rtc_second()
+
+        def _rtc_second(self):
+            if self._pin.name != hwmod.SQW_PIN or not hw.rtc.present:
+                return None
+            return int(hw.rtc.sqw_now().timestamp())
+
+        @property
+        def count(self):
+            emu.advance(hwmod.COST_PIN_READ)
+            now = self._rtc_second()
+            if now is not None and self._last is not None and now > self._last:
+                self._count += now - self._last
+            if now is not None:
+                self._last = now
+            return self._count
+
+        @count.setter
+        def count(self, v):
+            self._count = v
+
+        def reset(self):
+            self._count = 0
+
+        def deinit(self):
+            release(self._pin)
+
+    countio = _module("countio", Counter=Counter, Edge=Edge)
 
     # ------------------------------------------------------------ usb_cdc
     class Serial:
@@ -482,7 +567,8 @@ def make_modules(emu):
         emu.request_reset("supervisor.reload()")
 
     supervisor = _module("supervisor", ticks_ms=ticks_ms, reload=reload,
-                         runtime=types.SimpleNamespace(serial_connected=True, usb_connected=True))
+                         runtime=types.SimpleNamespace(serial_connected=True, usb_connected=True,
+                                                        run_reason="supervisor.RunReason.STARTUP"))
 
     # ------------------------------------------------------------ time
     def monotonic():
@@ -533,10 +619,15 @@ def make_modules(emu):
                      getenv=lambda k, d=None: d, sep="/",
                      uname=lambda: ("rp2040", "rp2040", "9.2.7", "9.2.7 emulated", "Raspberry Pi Pico with rp2040"))
 
+    import gc as host_gc
+    # CircuitPython's gc also reports the heap; the RP2040 has about 190 kB for Python
+    gc_mod = _module("gc", collect=host_gc.collect, enable=host_gc.enable, disable=host_gc.disable,
+                     mem_free=lambda: 150000, mem_alloc=lambda: 40000)
+
     return {
-        "board": board, "microcontroller": microcontroller, "watchdog": watchdog,
+        "board": board, "microcontroller": microcontroller, "watchdog": watchdog, "gc": gc_mod,
         "digitalio": digitalio, "analogio": analogio, "pwmio": pwmio, "busio": busio,
-        "neopixel": neopixel, "usb_cdc": usb_cdc, "storage": storage, "supervisor": supervisor,
+        "neopixel": neopixel, "neopixel_write": neopixel_write_mod, "countio": countio, "usb_cdc": usb_cdc, "storage": storage, "supervisor": supervisor,
         "time": time_mod, "os": os_mod, "json": json,
         "_release_all": lambda: claimed.clear(),
     }

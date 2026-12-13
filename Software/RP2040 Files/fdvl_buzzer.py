@@ -18,6 +18,9 @@ class Buzzer:
         self.buzz_start = 0
         self.pattern_ms = []  # [on, off, on, off, ...] in milliseconds
 
+        self.frequency = frequency
+        self.test_until = None  # test tone (test_buzzer command): ms when it ends
+
         self.alarm_beep_duration = 0.5
         self.alarm_stop_duration = 0.5
         self.alarm_cycles = 3
@@ -25,6 +28,7 @@ class Buzzer:
     def set_frequency(self, frequency: int):
         self.buzzer.deinit()
         self.buzzer = pwmio.PWMOut(self.pin, frequency=frequency, duty_cycle=0)
+        self.frequency = frequency
         self.buzzing = False
 
     def set_alarm_pattern(self, beep_duration: float, stop_duration: float, cycles: int):
@@ -36,7 +40,26 @@ class Buzzer:
         """Play the alarm pattern from the settings."""
         self.buzz(self.alarm_cycles, [self.alarm_beep_duration, self.alarm_stop_duration])
 
+    MAX_TEST_MS = 5000
+
+    def test_tone(self, frequency: int, duty: float, seconds: float):
+        """One continuous tone for power measurements; ends by itself (at most 5 s)."""
+        normal = self.frequency
+        self.set_frequency(frequency)
+        self.frequency = normal  # the normal frequency comes back when the test ends
+        self.buzzer.duty_cycle = int(duty * 65535)
+        self.test_until = now_ms() + min(int(seconds * 1000), self.MAX_TEST_MS)
+
+    def stop_test(self):
+        if self.test_until is not None:
+            self.test_until = None
+            self.set_frequency(self.frequency)
+
     def update(self):
+        if self.test_until is not None:
+            if now_ms() - self.test_until >= 0:
+                self.stop_test()
+            return
         if not self.buzzing:
             return
 

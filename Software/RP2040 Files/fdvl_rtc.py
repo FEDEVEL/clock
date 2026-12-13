@@ -5,6 +5,56 @@ a lot of this logic ourselves.
 
 import busio # type: ignore
 import time
+import json
+from fdvl_time import now_ms
+
+MAX_TZ_CHANGES = 100  # the page sends 20 years (~40); the table must fit the 4 KB store
+
+
+def days_from_civil(y, m, d):
+    """Days since 1970-01-01 (proleptic Gregorian)."""
+    y -= 1 if m <= 2 else 0
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+
+def minutes_since_2000(t):
+    """Minutes since 2000-01-01 00:00 for an RTCTime (fits a small int until ~2990)."""
+    return (days_from_civil(t.year, t.mon, t.mday) - 10957) * 1440 + t.hour * 60 + t.min
+
+
+def seconds_since_2000(t):
+    return minutes_since_2000(t) * 60 + t.sec
+
+
+def check_timezone(tz):
+    """Validate a time zone table {"name", "offset", "changes": [[minute_since_2000_utc, offset], ...]}."""
+    if not isinstance(tz, dict):
+        raise ValueError("time zone must be an object")
+    name = tz.get("name", "")
+    if not isinstance(name, str) or len(name) > 64:
+        raise ValueError("time zone name must be a short string")
+    offset = tz.get("offset")
+    changes = tz.get("changes", [])
+    if isinstance(offset, bool) or not isinstance(offset, int) or not -720 <= offset <= 840:
+        raise ValueError("offset must be whole minutes between -720 and 840")
+    if not isinstance(changes, list) or len(changes) > MAX_TZ_CHANGES:
+        raise ValueError("changes must be a list of at most {} entries".format(MAX_TZ_CHANGES))
+    last = None
+    clean = []
+    for c in changes:
+        if not isinstance(c, list) or len(c) != 2 or any(isinstance(v, bool) or not isinstance(v, int) for v in c):
+            raise ValueError("each change must be [minute, offset] (whole numbers)")
+        if not -720 <= c[1] <= 840:
+            raise ValueError("change offset out of range")
+        if last is not None and c[0] <= last:
+            raise ValueError("changes must be in time order")
+        last = c[0]
+        clean.append([c[0], c[1]])
+    return {"name": name, "offset": offset, "changes": clean}
 
 class RTCTime:
     def __init__(self, sec: int, min: int, hour: int, wday: int, mday: int, mon: int, year: int):
@@ -91,15 +141,25 @@ class RTC:
     """
     MAX31343 real time clock.
 
-    The RTC chip always holds local STANDARD time (the setup page sends standard
-    time). get_adjusted_time() adds the daylight saving offset when DST is active.
+    Two modes:
+    - Time zone table (sent by the setup page's "set_timezone", kept in fdvl_store):
+      the RTC holds UTC, and the table lists every switch moment (UTC) with the new
+      offset, computed by the browser from its time zone database. Works for any
+      place on Earth, with no rules in the firmware.
+    - Legacy (no table): the RTC holds local STANDARD time and get_adjusted_time()
+      adds an hour while the built-in US/EU rule (dst_mode) says DST is active.
     """
 
     RTC_UPDATE_INTERVAL_MS = 500
 
-    def __init__(self, scl_pin, sda_pin):
+    def __init__(self, scl_pin, sda_pin, store=None):
+        self.store = store  # fdvl_store.Store: where the time zone table is kept
         self.i2c = busio.I2C(scl_pin, sda_pin)
         self.last_updated = None
+        # After a time write the MAX31343 keeps returning the old time for ~1 s (measured), so
+        # reads are skipped until then and the written time is used.
+        self.write_hold_until = None
+        self.WRITE_HOLD_MS = 1100
         self.cached_time = None
         self.read_errors = 0  # consecutive failed reads
 
@@ -125,8 +185,9 @@ class RTC:
         self._dst_cache_key = None
         self._dst_cache = None
 
-        # Minutes of DST offset
+        # Minutes added to the RTC time for display (DST hour, or the full UTC offset with a table)
         self.current_dst_offset = 0
+        self.tz = self.load_timezone()
 
         rtc_time = self._read()
         if rtc_time:
@@ -209,7 +270,54 @@ class RTC:
             self._dst_cache_key = key
         return self._dst_cache
 
+    def load_timezone(self):
+        text = None if self.store is None else self.store.tz
+        if not text:
+            return None  # no table: legacy mode
+        try:
+            return check_timezone(json.loads(text))
+        except Exception as e:
+            print("stored time zone invalid, ignored:", e)
+            return None
+
+    def tz_offset_at(self, minute):
+        """UTC offset (minutes) of the time zone table at a UTC minute since 2000."""
+        offset = self.tz["offset"]
+        for at, o in self.tz["changes"]:
+            if at > minute:
+                break
+            offset = o
+        return offset
+
+    def next_tz_change(self):
+        """(utc minute since 2000, new offset) of the next switch, or None."""
+        if self.tz is None or self.cached_time is None:
+            return None
+        now = minutes_since_2000(self.cached_time)
+        for at, o in self.tz["changes"]:
+            if at > now:
+                return at, o
+        return None
+
+    def set_timezone(self, tz, utc_time: "RTCTime") -> bool:
+        """Switch to table mode: store the table (only if it changed) and set the RTC to UTC."""
+        tz = check_timezone(tz)
+        self.tz = tz
+        ok = self.set_time(utc_time)
+        if self.store is not None and self.load_timezone() != tz:
+            self.store.set_tz(json.dumps(tz))  # only when it changed
+        return ok
+
+    def clear_timezone(self):
+        """Back to legacy mode (used when an old page sends local standard time)."""
+        self.tz = None
+        if self.store is not None and self.store.tz:
+            self.store.set_tz("")
+
     def resolve_dst_offset(self):
+        if self.tz is not None and self.cached_time is not None:
+            self.current_dst_offset = self.tz_offset_at(minutes_since_2000(self.cached_time))
+            return
         if self.dst_solving == -1 or self.cached_time is None:
             self.current_dst_offset = 0
             return
@@ -261,6 +369,75 @@ class RTC:
                 return self.cached_time
         return None
 
+    def read_temperature(self):
+        """Die temperature of the RTC in °C (0.25 °C steps, ±3 °C), or None.
+        The chip measures it on its own (AUTOMODE is on after reset) for its oscillator compensation."""
+        if not self.i2c.try_lock():
+            return None
+        try:
+            buf = bytearray(2)
+            self.i2c.writeto_then_readfrom(self.MAX31343_I2C_ADDRESS, bytearray([0x1A]), buf)
+        except OSError:
+            return None
+        finally:
+            self.i2c.unlock()
+        raw = (buf[0] << 8 | buf[1]) >> 6  # 10-bit two's complement, 0.25 °C per step
+        if raw & 0x200:
+            raw -= 0x400
+        return raw / 4
+
+    # ----- status flags and battery-backed RAM (for the event log) -----
+    STATUS_PSDECT = 0x80  # running on the battery now
+    STATUS_OSF = 0x40     # oscillator stopped (time not valid)
+    STATUS_PFAIL = 0x20   # supply fell below the power-fail threshold (2.4 V by default)
+    RAM_START = 0x22      # 64 bytes, kept while the RTC runs on its battery
+    HEARTBEAT_MAGIC = 0xC1
+
+    def _read_regs(self, reg, n):
+        if not self.i2c.try_lock():
+            return None
+        try:
+            buf = bytearray(n)
+            self.i2c.writeto_then_readfrom(self.MAX31343_I2C_ADDRESS, bytearray([reg]), buf)
+            return buf
+        except OSError:
+            return None
+        finally:
+            self.i2c.unlock()
+
+    def _write_regs(self, reg, data) -> bool:
+        if not self.i2c.try_lock():
+            return False
+        try:
+            self.i2c.writeto(self.MAX31343_I2C_ADDRESS, bytes([reg]) + bytes(data))
+            return True
+        except OSError:
+            return False
+        finally:
+            self.i2c.unlock()
+
+    def read_status(self):
+        """Status register (reading it clears the flags), or None."""
+        buf = self._read_regs(0x00, 1)
+        return None if buf is None else buf[0]
+
+    def write_heartbeat(self, led_ma, brightness) -> bool:
+        """RTC RAM: magic, RTC seconds since 2000 (4 bytes), LED current / 4, brightness x 255."""
+        if self.cached_time is None:
+            return False
+        t = seconds_since_2000(self.cached_time)
+        data = bytes([self.HEARTBEAT_MAGIC, (t >> 24) & 0xFF, (t >> 16) & 0xFF, (t >> 8) & 0xFF, t & 0xFF,
+                      min(255, int(led_ma) // 4), min(255, int(brightness * 255))])
+        return self._write_regs(self.RAM_START, data)
+
+    def read_heartbeat(self):
+        """(rtc seconds since 2000, led_ma, brightness) of the last heartbeat, or None."""
+        buf = self._read_regs(self.RAM_START, 7)
+        if buf is None or buf[0] != self.HEARTBEAT_MAGIC:
+            return None
+        t = buf[1] << 24 | buf[2] << 16 | buf[3] << 8 | buf[4]
+        return t, buf[5] * 4, buf[6] / 255
+
     def update(self, now_ms: int, force: bool = False):
         """
         Read the RTC at most every RTC_UPDATE_INTERVAL_MS (now_ms from fdvl_time.now_ms()).
@@ -269,6 +446,10 @@ class RTC:
         if not force and self.last_updated is not None and \
                 now_ms - self.last_updated < self.RTC_UPDATE_INTERVAL_MS:
             return self.cached_time
+        if self.write_hold_until is not None:
+            if now_ms < self.write_hold_until:
+                return self.cached_time
+            self.write_hold_until = None
         self.last_updated = now_ms
         self._read()
         return self.cached_time
@@ -278,7 +459,7 @@ class RTC:
         self.resolve_dst_offset()
 
     def set_time(self, time: RTCTime) -> bool:
-        """Set RTC time (local standard time). Returns True if it was written."""
+        """Set RTC time (UTC with a time zone table, else local standard time). True if written."""
         write_buf = bytearray(8)
         write_buf[0] = self.MAX31343_R_SECONDS
         write_buf[1] = self.bin2bcd(time.sec)
@@ -302,7 +483,11 @@ class RTC:
                     continue
                 finally:
                     self.i2c.unlock()
-                # read back so the display and the DST offset use the new time at once
-                self._read()
+                # Don't read back: the chip shows the new time only ~1 s later (old time + new
+                # offset would show a wrong hour). Use the written time until then.
+                self.cached_time = RTCTime(time.sec, time.min, time.hour, time.wday, time.mday,
+                                           time.mon, time.year)
+                self.resolve_dst_offset()
+                self.write_hold_until = now_ms() + self.WRITE_HOLD_MS
                 return True
         return False

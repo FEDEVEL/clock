@@ -55,6 +55,10 @@ class ButtonState:
         self.pressed_changed_at = pressed_changed_at
         self.pressed_stable_since = pressed_stable_since
         self.hold_confirmed = False
+        # Simulated press (serial "button" command): held down until virtual_until (ms),
+        # or until released if virtual_until is None.
+        self.virtual_down = False
+        self.virtual_until = None
 
 class ButtonHandler:
     """
@@ -80,6 +84,38 @@ class ButtonHandler:
 
             self.buttons.append(ButtonState(b.name, btn_io, False, now, now))
 
+    NAMES = {"BOTTOM": ButtonName.BOTTOM, "UP": ButtonName.UP, "DOWN": ButtonName.DOWN}
+
+    def simulate(self, name: str, action: str, ms=None):
+        """
+        Press a button from software, for remote testing. It goes through the same
+        debounce/short press/hold logic as a real press.
+        action: "press" (down for ms, default 100), "hold" (down for ms, default 1000),
+        "down" (until "up"), "up".
+        """
+        button = self.NAMES.get(str(name).upper())
+        state = None
+        for b in self.buttons:
+            if b.name == button:
+                state = b
+        if state is None:
+            raise ValueError("unknown button {}".format(name))
+        now = now_ms()
+        if action in ("press", "hold"):
+            duration = int(ms) if ms is not None else (100 if action == "press" else 1000)
+            if not 0 < duration <= 60000:
+                raise ValueError("ms out of range")
+            state.virtual_down = True
+            state.virtual_until = now + duration
+        elif action == "down":
+            state.virtual_down = True
+            state.virtual_until = None
+        elif action == "up":
+            state.virtual_down = False
+            state.virtual_until = None
+        else:
+            raise ValueError("unknown action {}".format(action))
+
     def send_events(self, e: list[ButtonEvent]):
         """
         Calls the callback function and passed in a list of button
@@ -92,7 +128,10 @@ class ButtonHandler:
         current_time = now_ms()
         for b in self.buttons:
             last_state = b.pressed
-            current_state = not b.pin.value
+            if b.virtual_until is not None and current_time >= b.virtual_until:
+                b.virtual_down = False
+                b.virtual_until = None
+            current_state = (not b.pin.value) or b.virtual_down
 
             if (current_state == last_state):
                 if current_time - b.pressed_changed_at > self.DEBOUNCE_MS:

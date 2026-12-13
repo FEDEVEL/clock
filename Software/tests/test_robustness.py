@@ -130,7 +130,7 @@ def test_hang_is_caught_by_the_watchdog(make_emu):
 
     def hang():
         while True:  # stuck, but still touching hardware (like waiting for a pin)
-            ticker.swo.value
+            ticker.counter.count
     ticker.update = hang
     emu.run(12)
     assert any(reason == "watchdog" for _, reason in emu.resets), emu.resets

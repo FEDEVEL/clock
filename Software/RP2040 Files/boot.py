@@ -7,10 +7,19 @@ and connect to the clock through).
 """
 
 import digitalio
+import neopixel_write
 import storage
 import usb_cdc
 
-from fdvl_config import BTN_BOTTOM_PIN
+from fdvl_config import BTN_BOTTOM_PIN, DISPLAY_PIN_1, DISPLAY_PIN_2
+
+# The SK6812 LEDs glow faintly blue from power-on until they receive their first
+# data. Send "all off" as early as possible; code.py draws the time shortly after.
+for pin, count in ((DISPLAY_PIN_1, 28), (DISPLAY_PIN_2, 3)):
+    leds = digitalio.DigitalInOut(pin)
+    leds.direction = digitalio.Direction.OUTPUT
+    neopixel_write.neopixel_write(leds, bytearray(3 * count))
+    leds.deinit()
 
 # Set up the button pin
 button = digitalio.DigitalInOut(BTN_BOTTOM_PIN)

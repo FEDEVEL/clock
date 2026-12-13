@@ -1,6 +1,46 @@
 # fdvl_display.py
 import neopixel # type: ignore
 
+try:
+    import supervisor # type: ignore
+except ImportError:
+    supervisor = None
+
+import math
+
+# Power model of the whole clock at the 5 V USB input, fitted to PPK2 measurements (2026-12-13,
+# tools/powermeasure.py + tools/powermodel.py, data in data/power_model/):
+#   I = BASE_MA + LED_A * S + LED_B * S^2
+#   S = sum over all LEDs and channels of value / 255 * brightness (one full channel = 1)
+# Each channel costs 17.5 mA at 255, the same for red, green and blue and for every LED, linear in
+# the value; colors add up. The S^2 term: the cost per channel grows with the total load
+# (+10 % at ~240 mA of LED current). Fit error: under 1 mA up to S = 15, +3 % at S = 27.
+# MCU activity moves BASE by -2 (sleep) to +8 mA (flash writes).
+BASE_MA = 93.5
+LED_A = 17.5
+LED_B = 0.2285
+# The limiter is stricter than the estimate: model x 1.05 + 10 mA (MCU peaks, model error)
+LIMIT_SCALE = 1.05
+LIMIT_EXTRA_MA = 10
+# Hard ceilings for the whole clock. Settings and test commands can only go lower, never higher.
+HARD_LIMIT_USB_HOST_MA = 500   # a computer's USB 2.0 port
+HARD_LIMIT_MA = 1000           # any supply
+
+
+
+def led_ma(units):
+    """Estimated LED current (mA) for S channel units."""
+    return LED_A * units + LED_B * units * units
+
+
+def max_units(limit_ma):
+    """Largest S the limiter allows for a whole-clock limit (with its safety margin)."""
+    budget = (limit_ma - LIMIT_EXTRA_MA) / LIMIT_SCALE - BASE_MA
+    if budget <= 0:
+        return 0.0
+    return (-LED_A + math.sqrt(LED_A * LED_A + 4 * LED_B * budget)) / (2 * LED_B)
+
+
 from fdvl_settings_manager import Settings, ColorSettings
 from fdvl_rtc import RTCTime
 from fdvl_ticker import Ticker
@@ -30,6 +70,17 @@ class Display:
 
         # Dots always on
         self.DOTS_ALWAYS_ON = settings.dots_always_on
+
+        self.MIN_BRIGHTNESS = settings.min_brightness
+        self.KEEP_COLOR_WHEN_DIM = settings.keep_color_when_dim
+        self.CURRENT_LIMIT_PC_MA = settings.current_limit_pc_ma
+        self.CURRENT_LIMIT_CHARGER_MA = settings.current_limit_charger_ma
+
+        self.WAKE_ENABLED = settings.wake_enabled
+        self.WAKE_MINUTE_OF_DAY = settings.wake_hour * 60 + settings.wake_minute
+        self.WAKE_WINDOW_MINUTES = settings.wake_window_minutes
+        self.WAKE_HOLD_MINUTES = settings.wake_hold_minutes
+        self.WAKE_COLOR = settings.wake_color
 
     # Seven-segment patterns (a, b, c, d, e, f, g)
     DIGIT_PATTERNS = {
@@ -71,12 +122,70 @@ class Display:
         self.NIGHT_COLOR_MINUTES_END = 0
         self.OFF = ColorSettings(r = 0, g = 0, b = 0)
         self.DOTS_ALWAYS_ON = False
+        self.MIN_BRIGHTNESS = 0
+        self.KEEP_COLOR_WHEN_DIM = True
+        self.CURRENT_LIMIT_PC_MA = 400
+        self.CURRENT_LIMIT_CHARGER_MA = 900
+        self.WAKE_ENABLED = False
+        self.WAKE_MINUTE_OF_DAY = 6 * 60
+        self.WAKE_WINDOW_MINUTES = 60
+        self.WAKE_HOLD_MINUTES = 30
+        self.WAKE_COLOR = ColorSettings(r = 0, g = 255, b = 0)
+        self.current_ma = 0      # estimated LED current of the last frame
+        self.limited = False     # True if the last frame was dimmed to stay under the limit
+        self.units = 0.0         # S of the power model for the last frame
+        self.wake_filled = (0, 0)  # (filled, lit) segments of the last wake-up frame
 
         self.pixels1 = neopixel.NeoPixel(pin1, self.NUM_LEDS_CHAIN1, pixel_order=self.PIXEL_ORDER, auto_write=False)
         self.pixels2 = neopixel.NeoPixel(pin2, self.NUM_LEDS_CHAIN2, pixel_order=self.PIXEL_ORDER, auto_write=False)
         self.brightness = self.NORMAL_BRIGHTNESS
         self.ticker = ticker
         self.light_sensor = light_sensor
+
+        # Set only by the "test_display" serial command (for measuring the LEDs); None = normal
+        self.brightness_override = None
+        self.color_override = None
+        self.all_on_override = False  # show 88:88 with a steady colon (no blinking)
+        self.pixel_override = None    # test: [(led index 0-30, (r, g, b)), ...], every other LED off
+
+        # What was drawn last, for the "status" serial command. Plain attributes
+        # (no new objects per frame), turned into text only when asked: see shown().
+        self._shown_mode = "off"  # "off", "numbers", "no_time" or "effect"
+        self._shown_big = 0
+        self._shown_small = 0
+        self._shown_negative = False
+        self._shown_dots = False
+        self._shown_color = self.OFF
+
+    def shown(self):
+        """What the display shows now, e.g. {"text": "16:51", "color": [50, 100, 25], ...}"""
+        if self._shown_mode == "no_time":
+            text = "--:--"
+        elif self._shown_mode == "off":
+            text = ""
+        else:
+            big, small = self._shown_big, self._shown_small
+            tens = "-" if self._shown_negative and big < 10 else str(big // 10)
+            text = "{}{}{}{:02d}".format(tens, big % 10, ":" if self._shown_dots else " ", small)
+        return {
+            "text": text,
+            "mode": self._shown_mode,
+            "color": "rainbow" if self._shown_mode == "effect" else list(self._shown_color.to_tuple()),
+            "wake": list(self.wake_filled) if self._shown_mode == "wake" else None,
+            "brightness": self.pixels1.brightness,
+            "led_ma": round(self.current_ma),
+            "total_ma": round(BASE_MA + self.current_ma),  # estimate for the whole clock
+            "units": round(self.units, 3),                 # S of the power model
+            "limited": self.limited,
+        }
+
+    def _remember(self, mode, big=0, small=0, negative=False, dots=False, color=None):
+        self._shown_mode = mode
+        self._shown_big = big
+        self._shown_small = small
+        self._shown_negative = negative
+        self._shown_dots = dots
+        self._shown_color = color if color is not None else self.OFF
 
 
     def set_brightness(self, mode: BrightnessMode):
@@ -85,9 +194,60 @@ class Display:
         elif mode == BrightnessMode.DARK: self.brightness = self.DARK_BRIGHTNESS
         elif mode == BrightnessMode.OFF: self.brightness = self.OFF_BRIGHTNESS
         else: self.brightness = self.NORMAL_BRIGHTNESS
+        if self.brightness_override is not None:
+            self.brightness = self.brightness_override
 
-        self.pixels1.brightness = self.brightness
-        self.pixels2.brightness = self.brightness
+    def current_limit_ma(self):
+        """Budget for the whole clock: USB 2.0 (500 mA) while a computer is connected, else at most 1 A."""
+        if supervisor is not None and supervisor.runtime.usb_connected:
+            return min(self.CURRENT_LIMIT_PC_MA, HARD_LIMIT_USB_HOST_MA)
+        return min(self.CURRENT_LIMIT_CHARGER_MA, HARD_LIMIT_MA)
+
+    def _show(self, color, color2=None):
+        """Apply the brightness floor and the current limit, then send the frame to the LEDs."""
+        b = self.brightness
+        if self.pixel_override is not None:
+            # test frame: only the given LEDs; the current limit below still applies
+            self.pixels1.fill((0, 0, 0))
+            self.pixels2.fill((0, 0, 0))
+            for i, rgb in self.pixel_override:
+                if i < self.NUM_LEDS_CHAIN1:
+                    self.pixels1[i] = rgb
+                else:
+                    self.pixels2[i - self.NUM_LEDS_CHAIN1] = rgb
+            b = 1.0 if self.brightness_override is None else self.brightness_override
+        elif self.brightness_override is None:
+            if b < self.MIN_BRIGHTNESS:
+                b = self.MIN_BRIGHTNESS
+            if self.KEEP_COLOR_WHEN_DIM and color is not None and b > 0:
+                # don't let a used channel round down to 0 (the color would change, e.g. turn pure green)
+                low = 255
+                for col in (color, color2):
+                    if col is None:
+                        continue
+                    for c in (col.r, col.g, col.b):
+                        if 0 < c < low:
+                            low = c
+                floor = 1.0 / low
+                if b < floor:
+                    b = min(floor, 1.0)
+        total = 0
+        for px in (self.pixels1, self.pixels2):
+            for i in range(len(px)):
+                r, g, bl = px[i]
+                total += r + g + bl
+        units = total * b / 255
+        allowed = max_units(self.current_limit_ma())
+        self.limited = units > allowed
+        if self.limited:
+            b = b * allowed / units
+            units = allowed
+        self.units = units
+        self.current_ma = led_ma(units)
+        self.pixels1.brightness = b
+        self.pixels2.brightness = b
+        self.pixels1.show()
+        self.pixels2.show()
 
     def display_digit(self, pixels, digit, start_idx, color: ColorSettings):
         """Display a digit or symbol on a seven-segment display."""
@@ -97,6 +257,10 @@ class Display:
             pixels[led_idx] = color.to_tuple() if on else self.OFF.to_tuple()
 
     def display_numbers(self, big, small, dots_always_on, color, brightness_mode = None, is_negative = False):
+        if self.color_override is not None:
+            color = self.color_override
+        if self.all_on_override:
+            big, small, dots_always_on, is_negative = 88, 88, True, False
         h_tens = big // 10
         h_units = big % 10
         m_tens = small // 10
@@ -119,8 +283,8 @@ class Display:
         self.pixels2[0] = dot_color.to_tuple()  # LED229
         self.pixels2[1] = dot_color.to_tuple()  # LED230
         self.pixels2[2] = self.OFF.to_tuple()   # LED231
-        self.pixels1.show()
-        self.pixels2.show()
+        self._show(color)
+        self._remember("numbers", big, small, is_negative, dot_color is not self.OFF, color)
 
 
     def hsv_to_rgb(self, h, s=1.0, v=1.0) -> ColorSettings:
@@ -155,9 +319,63 @@ class Display:
         hours = rtc_time.hour
         minutes = rtc_time.min
 
+        if self.WAKE_ENABLED and self.color_override is None and not self.all_on_override:
+            progress = self.wake_progress(hours, minutes, rtc_time.sec)
+            if progress is not None:
+                self.show_wake(hours, minutes, progress, brightness_mode)
+                return
+
         color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.DEFAULT_COLOR
 
         self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode)
+
+    # Wake-up fill order inside one digit: left column (f, e), middle (a, g, d), right column (b, c),
+    # so over the 4 digits the color sweeps from top-left to bottom-right.
+    WAKE_SEGMENT_ORDER = (5, 4, 0, 6, 3, 1, 2)
+
+    def wake_progress(self, hours, minutes, sec=0):
+        """0.0-1.0 inside the wake window, 1.0 during the hold after the wake time, else None."""
+        now = hours * 60 + minutes
+        before = (self.WAKE_MINUTE_OF_DAY - now) % 1440  # minutes until the wake time
+        if 0 < before <= self.WAKE_WINDOW_MINUTES:
+            elapsed = (self.WAKE_WINDOW_MINUTES - before) * 60 + sec
+            return elapsed / (self.WAKE_WINDOW_MINUTES * 60)
+        if (now - self.WAKE_MINUTE_OF_DAY) % 1440 < self.WAKE_HOLD_MINUTES:
+            return 1.0
+        return None
+
+    def show_wake(self, hours, minutes, progress, brightness_mode=None):
+        """HH:MM where the first `progress` part of the lit segments is WAKE_COLOR, the rest NIGHT_COLOR."""
+        if brightness_mode is not None:
+            self.set_brightness(brightness_mode)
+        else:
+            self.set_brightness(self.light_sensor.get_brightness())
+        sleep, wake = self.NIGHT_COLOR, self.WAKE_COLOR
+        digits = (hours // 10, hours % 10, minutes // 10, minutes % 10)
+        lit = 0
+        for d in digits:
+            for on in self.DIGIT_PATTERNS[d]:
+                lit += on
+        filled = lit if progress >= 1.0 else int(progress * lit)
+        n = 0
+        for pos, d in enumerate(digits):
+            pattern = self.DIGIT_PATTERNS[d]
+            start = pos * 7
+            for seg in self.WAKE_SEGMENT_ORDER:
+                idx = start + self.SEGMENT_OFFSETS[seg]
+                if pattern[seg]:
+                    self.pixels1[idx] = (wake if n < filled else sleep).to_tuple()
+                    n += 1
+                else:
+                    self.pixels1[idx] = self.OFF.to_tuple()
+        colon = wake if progress >= 1.0 else sleep
+        dot_color = colon if self.DOTS_ALWAYS_ON or self.ticker.get_tick() % 2 else self.OFF
+        self.pixels2[0] = dot_color.to_tuple()
+        self.pixels2[1] = dot_color.to_tuple()
+        self.pixels2[2] = self.OFF.to_tuple()
+        self._show(sleep, wake)
+        self._remember("wake", hours, minutes, False, dot_color is not self.OFF, wake if filled else sleep)
+        self.wake_filled = (filled, lit)
 
     def is_night(self, hours, minutes):
         """True if hours:minutes is inside the night color window (which may cross midnight)."""
@@ -178,8 +396,8 @@ class Display:
         self.pixels2[0] = self.OFF.to_tuple()
         self.pixels2[1] = self.OFF.to_tuple()
         self.pixels2[2] = self.OFF.to_tuple()
-        self.pixels1.show()
-        self.pixels2.show()
+        self._show(self.DEFAULT_COLOR)
+        self._remember("no_time", color=self.DEFAULT_COLOR)
 
     def show_seconds(self, seconds: int, brightness_mode: BrightnessMode, color: ColorSettings, dots_always_on: False):
         """
@@ -294,5 +512,5 @@ class Display:
                 self.pixels2[i] = self.OFF.to_tuple()
 
         self.set_brightness(BrightnessMode.NORMAL)  # Effect uses normal brightness
-        self.pixels1.show()
-        self.pixels2.show()
+        self._show(None)
+        self._remember("effect", hours, minutes, dots=True)

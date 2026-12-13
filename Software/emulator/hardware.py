@@ -66,6 +66,7 @@ class MAX31343:
         self.present = True
         self.fail = False  # when True every I2C transfer raises OSError(EIO)
         self.regs = bytearray(0x80)
+        self.regs[0x1A], self.regs[0x1B] = 22, 0x40  # temperature sensor: 22.25 °C
         self.pointer = 0
         self.write_log = []  # (t, register, bytes) for every write
         self.set_datetime(now)
@@ -80,16 +81,34 @@ class MAX31343:
         self._base = dt
         self._base_t = self.emu.t
         self._base_dow = dow
+        self._pending = None
+
+    # Measured on the real MAX31343: a time written over I2C is not visible for ~1 s (reads
+    # return the old, still running time); then it appears, counted from the moment of the
+    # write, and the 1 Hz phase restarts at the write (new seconds at write + 1 s, 2 s, ...).
+    WRITE_DELAY = 1.0
 
     def now(self):
+        p = self._pending
+        if p is not None and self.emu.t >= p[2] + self.WRITE_DELAY:
+            self._pending = None
+            self._base, self._base_dow, self._base_t = p[0], p[1], p[2]
         return self._base + datetime.timedelta(seconds=self.emu.t - self._base_t)
 
     def dow(self):
         days = (self.now().date() - self._base.date()).days
         return (self._base_dow - 1 + days) % 7 + 1
 
+    # On the real chip the 1 Hz edge sometimes comes a little before the new second is readable
+    # (40-min check on 2026-12-13: ~6% of reads right after an edge got the old second).
+    # Modelled as the edge 20 ms early (worst case, not measured exactly).
+    SQW_LEAD = 0.020
+
+    def sqw_now(self):
+        return self.now() + datetime.timedelta(seconds=self.SQW_LEAD)
+
     def sqw(self):
-        n = self.now()
+        n = self.sqw_now()
         frac = n.microsecond / 1e6
         return frac < 0.5
 
@@ -143,12 +162,14 @@ class MAX31343:
             except ValueError:
                 self.emu.note("RTC: invalid date written {}".format(time_regs))
                 return
-            self.set_datetime(dt, time_regs[0x09] & 0x07)
+            self._pending = (dt, time_regs[0x09] & 0x07, self.emu.t)
 
     def i2c_read(self, n):
         out = bytearray()
         for _ in range(n):
             out.append(self.read_register(self.pointer))
+            if self.pointer == 0x00:
+                self.regs[0x00] = 0  # status flags: reading clears them
             self.pointer = (self.pointer + 1) & 0x7F
         return out
 
@@ -163,6 +184,7 @@ class Strip:
         self.brightness = 1.0
         self.shows = 0
         self.last_show = None
+        self.first_show_phase = None  # "boot" or "code": which program sent the first data
 
 
 class Hardware:

@@ -8,20 +8,25 @@ You must upload the necessary files to your device. To do this:
 1. Connect the device while holding down the `BOTTOM` button. This will connect the device as a storage device. You may then upload files to it. You must upload the following from this folder:
     - `/lib`: Contains the neopixel library for controlling pixels.
     - `/*.py`: All python source files from this folder. 
-    - `settings.txt`: Contains the default settings for the clock. Should theoretically not be necessary, but it will be created regardless when changing settings.
+    - `settings.txt` (optional): starting settings. The clock reads it only on its first start (or if the stored settings were lost) and never writes it; see "Power-safe storage" below.
 
     You do **not** have to include the `clock_setup.html` or `README.md` files.
 2. The clock should start running automatically, if it doesn't, you may try reseting using the `RST` button. 
 3. If you want to change any settings, disconnect the clock and connect it **without** holding the `BOTTOM` button. You may then open `clock_setup.html`, select your board's data port (on my device it's the COM port with the higher number), and change any settings. Remember to send them to the device via the button at the bottom of the page. The page tells you whether the clock saved them or why it refused them.
 
-    Settings can only be saved when the clock was started **without** holding `BOTTOM`: in USB drive mode the flash belongs to the computer.
+    Settings are saved in the power-safe store, so this works in USB drive mode too.
 
 ## Usage
 
 The clock comes with 3 screens:
 
-- **TIME**: Displays the current time. It will adjust brightness based on the surrounding light level, and will automatically adjust it's time based on daylight savings, if configured to do so on the settings page.
-    - The RTC holds local *standard* time (the setup page sends standard time) and one hour is added while DST is active. The US rule is US-wide; the EU rule switches at 02:00 standard time, which is right for Central European Time.
+- **TIME**: Displays the current time. It will adjust brightness based on the surrounding light level, and changes between summer and winter time by itself.
+    - **Time zones:** "Sync Time" on the setup page (or automatically on connect) sends the time in UTC plus a table of every UTC offset change of the computer's time zone for the next 20 years (kept in the power-safe store). So any place on Earth works, including half-hour zones and the southern hemisphere, with no rules in the firmware. Sync again within 20 years, or when a country changes its rules.
+    - Old way (still supported, e.g. for an old setup page): `set_time` with local *standard* time, plus the `dst_mode` rule (US or EU, EU switching at 02:00 standard time = right only for Central Europe). Sending `set_time` deletes the time zone table.
+    - The display reads the RTC on its 1 Hz edge, so the minute changes within one loop pass (~17 ms) of the RTC.
+    - **Wake-up display** (setting `wake_enabled`, default 06:00): during `wake_window_minutes` before the wake time the lit segments change from the night color to `wake_color`, from left to right (inside a digit: left side, middle bars, right side). At the wake time the whole display is `wake_color` for `wake_hold_minutes`.
+    - **Light sensor pull-up:** boards have 10 kΩ or 100 kΩ. At start-up the firmware switches the RP2040's internal pull-up on for a moment: how much the reading moves tells which one is fitted, whatever the light (`hw_ldr_pullup_kohm` 0 = use this; a number overrides it). The threshold settings are readings for 10 kΩ and are converted to the fitted resistor.
+- **Brightness:** `min_brightness` is a floor. `keep_color_when_dim` keeps every used color channel at least 1 (otherwise e.g. the default color turns green when dim). The current of the whole clock is estimated (95 mA + 26 mA per color channel at 255, measured with a PPK2 and rounded up). A frame that would need more than `current_limit_pc_ma` (computer connected: USB 2.0, max and default 500) or `current_limit_charger_ma` (max and default 1000) is dimmed. These maximums are fixed in the firmware: no setting or test command can go above them.
     - The night color is used from the start time (inclusive) until the end time (exclusive), e.g. 22:00 to 05:00. Start = end turns it off.
     - Holding `BOTTOM` shows a rainbow effect.
     - Without a working RTC the clock shows `--:--`.
@@ -42,23 +47,6 @@ Most of the code is documented in the relevant files.
 However, keep in mind that upon starting, the `boot.py` script is run, and then `code.py`. These must be named according to that format.
 
 - Times for buttons, buzzer and effects use integer milliseconds from `fdvl_time.now_ms()`: `time.monotonic()` loses precision after a few days of uptime.
-- The main loop keeps running if one iteration fails (the error is printed on the console); if errors keep coming, or something fails at start-up, the board restarts. A watchdog restarts the board if the loop hangs for 8 s.
-
-## Serial protocol (data port)
-
-One JSON object per line, used by `clock_setup.html`:
-
-| Command | Reply |
-|---|---|
-| `{"command": "get_settings"}` | `{"settings": {...}}` |
-| `{"command": "set_settings", ...all settings...}` | `{"ok": true, "command": "set_settings"}` or `{"ok": false, ..., "error": "..."}` |
-| `{"command": "set_time", "tm_year", "tm_mon", "tm_mday", "tm_hour", "tm_min", "tm_sec", "tm_wday"}` (local standard time, Sunday = 0) | `{"ok": true/false, ...}` |
-
-## Tests
-
-The tests and the emulator are in the `Software` folder (one level up), so they are never copied to the clock:
-
-```bash
-cd ..
-python -m pytest
-```
+- The 1 Hz square wave from the RTC (GP9) is counted in hardware (`countio`), so no second is lost when the loop is slow. Writing the time restarts the RTC's second; the MAX31343 returns the old time for ~1 s after a write, so the firmware uses the written time until then.
+- **Event log** (power-safe store, the newest ~6-15 events): restarts with reset reason and a guess (power on, power dip while running, freeze, reload), time corrections with the difference, time zone and settings changes, error restarts. Every 5 s a heartbeat (RTC time, LED current, brightness) goes into the RTC's battery-backed RAM; after a restart its age tells a quick power dip from an unplug.
+- **Power-safe storage** (`fdvl_store.py`): settings, the time zone table and the event log live in the RP2040's 4 KB `microcontroller.nvm`, a flash sector of its own, **not in files**. Writing a file rewrites the file system's tables, and a power cut during that (tested with a PPK2, 2026-12-13: 2 of 8 cuts during a settings save) destroyed the whole CIRCUITPY drive including `code.py`. In the store, new values are appended (no erase; a cut loses at most the value being written, the old one stays) and the sector is rewritten only when full (every ~5-10 writes; a cut then can lose the stored values - the clock falls back to `settings.txt` / defaults - but never the program). On the first start with this firmware the old `settings.txt`, `timezone.json` and `events.txt` are taken over. `get_info` reports `store` (bytes used, events, damaged records, rewrites, migrated).

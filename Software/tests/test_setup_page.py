@@ -64,11 +64,11 @@ def test_setup_page_with_emulated_clock(make_emu):
     assert form == {"color": "#326419", "dst": "1"}
     # 1) saving worked and the clock shows the new color
     assert dialogs[0] == "Settings saved on the clock."
-    stored = json.loads(emu.read_file())
+    stored = emu.stored_settings()
     assert stored["display_default_color"] == "10,20,30"
     # 2) the bad hour was refused with a readable message, settings unchanged
     assert dialogs[1].startswith("The clock reported a problem: night_color_hours_start")
-    assert json.loads(emu.read_file())["night_color_hours_start"] == 22
+    assert emu.stored_settings()["night_color_hours_start"] == 22
     # 3) time sync: browser in Europe/Bratislava -> RTC holds CET (UTC+1) even in summer
     assert dialogs[2] == "Time synchronized."
     expected = sync_sent_utc + datetime.timedelta(hours=1) + datetime.timedelta(seconds=emu.t - sent_at)

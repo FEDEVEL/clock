@@ -69,12 +69,13 @@ class Emulator:
         """
         self.firmware_dir = pathlib.Path(firmware_dir or os.environ.get("CLOCK_FIRMWARE_DIR") or DEFAULT_FIRMWARE_DIR)
         self.t = 0.0
+        self.last_reset_reason = "POWER_ON"  # microcontroller.cpu.reset_reason after the next start
         self.precision = precision
         self.loop_overhead = loop_overhead
         self.echo = echo
         self.hang_timeout = hang_timeout
         self.hw = hwmod.Hardware(self, rtc_time, light, rtc_present)
-        self.nvm = bytearray(4096)
+        self.nvm = bytearray(b"\xff" * 4096)  # erased flash, like a new RP2040
         self.watchdog_deadline = None
         self.phase = "off"
         self.history = []  # (t, DisplayState) whenever the shown picture changes
@@ -224,6 +225,7 @@ class Emulator:
 
     def _reset_mcu(self, reason):
         self.resets.append((self.t, reason))
+        self.last_reset_reason = "WATCHDOG" if reason == "watchdog" else "SOFTWARE"
         self.note("MCU reset: {}".format(reason))
         self.watchdog_deadline = None
         self._uptime0 = 0.0
@@ -234,8 +236,9 @@ class Emulator:
         self.hw.serial_rx.clear()
         self._start_firmware()
 
-    def power_cycle(self, off_seconds=1.0):
-        """Unplug USB for a while and plug it back in (the RTC keeps time on its battery)."""
+    def power_cycle(self, off_seconds=1.0, reset_reason="POWER_ON"):
+        """Unplug USB for a while and plug it back in (the RTC keeps time on its battery).
+        reset_reason: what the RP2040 reports afterwards (the real clock says RESET_PIN)."""
         self.close()
         log = self.hw.buzzer_log
         if log and log[-1][1]:
@@ -243,6 +246,8 @@ class Emulator:
         for strip in self.hw.strips.values():
             strip.raw = [(0, 0, 0)] * strip.n
         self._idle_until(self.t + off_seconds)
+        self.last_reset_reason = reset_reason
+        self.hw.rtc.regs[0x00] |= 0x20  # supply dropped below the RTC's power-fail threshold
         self.watchdog_deadline = None
         self._uptime0 = 0.0
         self._power_on_t = self.t
@@ -515,3 +520,21 @@ class Emulator:
 
     def read_file(self, path="/settings.txt"):
         return self.hw.fs.get(self.fs_path(path))
+
+    def stored(self):
+        """The firmware's power-safe store (fdvl_store.Store) read from the emulated nvm."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_emu_fdvl_store", str(self.firmware_dir / "fdvl_store.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.Store(bytearray(self.nvm))
+
+    def stored_settings(self):
+        """All settings as the clock would load them after a restart (stored values over defaults)."""
+        sm = self.fw("settings_manager")
+        out = dict(sm.defaults)
+        out.update(self.stored().settings or {})
+        return out
+
+    def stored_events(self):
+        return [json.loads(l) for l in self.stored().events]
