@@ -1,4 +1,5 @@
 import analogio # type: ignore
+import math
 import time
 
 # The light sensor (LDR to GND) has a pull-up to 3.3 V: 10 kOhm on the first boards, 100 kOhm on newer
@@ -27,6 +28,34 @@ def convert_reading(value, from_kohm, to_kohm):
     return int(65535 * r / (r + to_kohm))
 
 
+# Automatic brightness: room light (LDR resistance in kOhm, lower = brighter) -> display brightness.
+# Picked on board 1: evening room with a lamp (~110 kOhm) = 0.25, which Robert found right; a dark
+# room (~3 MOhm, under foil) = 0.01; daylight (~2-20 kOhm) = 0.4-0.6. Between the points
+# log(brightness) is linear in log(resistance) (the eye and the LDR both work in ratios); outside
+# them it stays at the end value.
+AUTO_CURVE = ((2, 0.6), (20, 0.4), (110, 0.25), (500, 0.06), (3000, 0.01))
+AUTO_MIN = 0.003      # never darker than this (still visible with the red night color)
+AUTO_UP_S = 3         # time constant when the room gets brighter (s)
+AUTO_DOWN_S = 30      # ... and darker: slower, because the LDR takes a while to settle in the dark
+
+
+def auto_target(r_kohm, offset=0.0):
+    """Display brightness for a room light given as LDR resistance; offset in doublings
+    (+1 = twice as bright everywhere, -1 = half)."""
+    pts = AUTO_CURVE
+    if r_kohm <= pts[0][0]:
+        b = pts[0][1]
+    elif r_kohm >= pts[-1][0]:
+        b = pts[-1][1]
+    else:
+        for (r0, b0), (r1, b1) in zip(pts, pts[1:]):
+            if r_kohm <= r1:
+                f = math.log(r_kohm / r0) / math.log(r1 / r0)
+                b = math.exp(math.log(b0) + f * (math.log(b1) - math.log(b0)))
+                break
+    return min(1.0, max(AUTO_MIN, b * 2 ** offset))
+
+
 class BrightnessMode:
     """
     How bright is the display supposed to be. The actual brightness is set 
@@ -52,6 +81,11 @@ class LightSensor:
         self.current_index = len(self.thresholds) // 2
 
         self.margin = 1000 # Hysteresis margin
+
+        self.auto = False         # automatic (smooth) brightness instead of the three levels
+        self.auto_offset = 0.0    # doublings, from the "brighter / darker" setting
+        self._auto_b = None       # smoothed brightness
+        self._auto_ms = 0
 
     def read(self, samples: int = 16) -> int:
         """Raw sensor value (0-65535, lower = brighter), averaged over a few samples."""
@@ -91,11 +125,34 @@ class LightSensor:
         self.thresholds = [convert_reading(bright, REFERENCE_PULLUP_KOHM, k),
                            convert_reading(dark, REFERENCE_PULLUP_KOHM, k)]
 
-    def get_brightness(self) -> BrightnessMode:
+    def resistance_kohm(self, value):
+        """LDR resistance for a raw reading (the LDR goes to GND, the pull-up to 3.3 V)."""
+        value = min(max(value, 1), 65534)
+        return self.pullup_kohm * value / (65535 - value)
+
+    def auto_brightness(self):
+        """Smooth brightness (float) that follows the room light: quick when it gets brighter,
+        slow when it gets darker, so a passing shadow does not make the display jump."""
+        target = auto_target(self.resistance_kohm(self.read()), self.auto_offset)
+        now = time.monotonic_ns() // 1000000
+        if self._auto_b is None:
+            self._auto_b = target
+        else:
+            dt = min(max(now - self._auto_ms, 0), 600000) / 1000
+            tau = AUTO_UP_S if target > self._auto_b else AUTO_DOWN_S
+            k = 1 - math.exp(-dt / tau)
+            lb = math.log(self._auto_b)
+            self._auto_b = math.exp(lb + (math.log(target) - lb) * k)
+        self._auto_ms = now
+        return self._auto_b
+
+    def get_brightness(self):
         """
-        Get the appropriate brightness mode of the display
-        under the light conditions picked up by the sensor.
+        Get the appropriate brightness of the display under the light conditions picked up
+        by the sensor: a BrightnessMode, or a float (0-1) with automatic brightness on.
         """
+        if self.auto:
+            return self.auto_brightness()
         value = self.adc.value
 
         # Going towards lower values, higher brightness

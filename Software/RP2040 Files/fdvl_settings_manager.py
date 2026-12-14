@@ -96,6 +96,10 @@ class Settings:
         # Brightness floor and LED current limit (see fdvl_display.Display._show)
         self.min_brightness = _number(json, "min_brightness", 0, 0, 1)
         self.keep_color_when_dim = _flag(json, "keep_color_when_dim", True)
+        # Automatic brightness: follows the room light smoothly (fdvl_lightsensor.AUTO_CURVE) instead of
+        # the three levels; brightness_offset shifts it in doublings (+1 = twice as bright)
+        self.auto_brightness = _flag(json, "auto_brightness", False)
+        self.brightness_offset = _number(json, "brightness_offset", 0, -4, 4)
         # Whole-clock current limits (mA); the firmware never goes above 500 / 1000 anyway
         self.current_limit_pc_ma = _number(json, "current_limit_pc_ma", 500, 150, 500, True)
         self.current_limit_charger_ma = _number(json, "current_limit_charger_ma", 1000, 150, 1000, True)
@@ -152,6 +156,8 @@ class Settings:
 
             "min_brightness": self.min_brightness,
             "keep_color_when_dim": self.keep_color_when_dim,
+            "auto_brightness": self.auto_brightness,
+            "brightness_offset": self.brightness_offset,
             "current_limit_pc_ma": self.current_limit_pc_ma,
             "current_limit_charger_ma": self.current_limit_charger_ma,
 
@@ -252,6 +258,8 @@ class SettingsManager:
         ls = self.light_sensor
         ls.pullup_kohm = s.hw_ldr_pullup_kohm or ls.detected_kohm or 10
         ls.update_thresholds(s.light_sensor_bright_threshold, s.light_sensor_dark_threshold)
+        ls.auto = s.auto_brightness
+        ls.auto_offset = s.brightness_offset
         self.display.update_settings(s)
         self.rtc.update_settings(s.dst_mode)
 

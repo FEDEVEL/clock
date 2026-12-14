@@ -197,7 +197,8 @@ class Display:
 
 
     def set_brightness(self, mode: BrightnessMode):
-        if mode == BrightnessMode.BRIGHT: self.brightness = self.BRIGHT_BRIGHTNESS
+        if isinstance(mode, float): self.brightness = mode  # automatic brightness
+        elif mode == BrightnessMode.BRIGHT: self.brightness = self.BRIGHT_BRIGHTNESS
         elif mode == BrightnessMode.NORMAL: self.brightness = self.NORMAL_BRIGHTNESS
         elif mode == BrightnessMode.DARK: self.brightness = self.DARK_BRIGHTNESS
         elif mode == BrightnessMode.OFF: self.brightness = self.OFF_BRIGHTNESS
