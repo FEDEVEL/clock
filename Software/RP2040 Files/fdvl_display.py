@@ -82,6 +82,8 @@ class Display:
         self.WAKE_WINDOW_MINUTES = settings.wake_window_minutes
         self.WAKE_HOLD_MINUTES = settings.wake_hold_minutes
         self.WAKE_COLOR = settings.wake_color
+        self.BEDTIME_ENABLED = settings.bedtime_enabled
+        self.BEDTIME_WINDOW_MINUTES = settings.bedtime_window_minutes
 
     # Seven-segment patterns (a, b, c, d, e, f, g)
     DIGIT_PATTERNS = {
@@ -133,6 +135,8 @@ class Display:
         self.WAKE_WINDOW_MINUTES = 60
         self.WAKE_HOLD_MINUTES = 30
         self.WAKE_COLOR = ColorSettings(r = 0, g = 255, b = 0)
+        self.BEDTIME_ENABLED = False
+        self.BEDTIME_WINDOW_MINUTES = 60
         self.current_ma = 0      # estimated LED current of the last frame
         self.limited = False     # True if the last frame was dimmed to stay under the limit
         self.units = 0.0         # S of the power model for the last frame
@@ -174,7 +178,7 @@ class Display:
             "text": text,
             "mode": self._shown_mode,
             "color": "rainbow" if self._shown_mode == "effect" else list(self._shown_color.to_tuple()),
-            "wake": list(self.wake_filled) if self._shown_mode == "wake" else None,
+            "wake": list(self.wake_filled) if self._shown_mode in ("wake", "bedtime") else None,
             "brightness": self.pixels1.brightness,
             "led_ma": round(self.current_ma),
             "total_ma": round(BASE_MA + self.current_ma),  # estimate for the whole clock
@@ -335,6 +339,12 @@ class Display:
                 self.show_wake(hours, minutes, progress, brightness_mode)
                 return
 
+        if self.BEDTIME_ENABLED and self.color_override is None and not self.all_on_override:
+            progress = self.bedtime_progress(hours, minutes, rtc_time.sec)
+            if progress is not None:
+                self.show_bar(hours, minutes, progress, self.DEFAULT_COLOR, self.NIGHT_COLOR, "bedtime", brightness_mode)
+                return
+
         color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.DEFAULT_COLOR
 
         self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode, is_time=True)
@@ -354,13 +364,29 @@ class Display:
             return 1.0
         return None
 
+    def bedtime_progress(self, hours, minutes, sec=0):
+        """0.0-1.0 inside the bedtime window that ends when the night color starts, else None."""
+        start = self.NIGHT_COLOR_HOURS_START * 60 + self.NIGHT_COLOR_MINUTES_START
+        end = self.NIGHT_COLOR_HOURS_END * 60 + self.NIGHT_COLOR_MINUTES_END
+        if start == end:
+            return None  # no night window, so no bedtime
+        before = (start - (hours * 60 + minutes)) % 1440  # minutes until the night starts
+        if 0 < before <= self.BEDTIME_WINDOW_MINUTES:
+            elapsed = (self.BEDTIME_WINDOW_MINUTES - before) * 60 + sec
+            return elapsed / (self.BEDTIME_WINDOW_MINUTES * 60)
+        return None
+
     def show_wake(self, hours, minutes, progress, brightness_mode=None):
         """HH:MM where the first `progress` part of the lit segments is WAKE_COLOR, the rest NIGHT_COLOR."""
+        self.show_bar(hours, minutes, progress, self.NIGHT_COLOR, self.WAKE_COLOR, "wake", brightness_mode)
+
+    def show_bar(self, hours, minutes, progress, sleep, wake, mode, brightness_mode=None):
+        """HH:MM where the first `progress` part of the lit segments (and the colon once the hours
+        are full) has the color `wake`, the rest the color `sleep`. Used for wake-up and bedtime."""
         if brightness_mode is not None:
             self.set_brightness(brightness_mode)
         else:
             self.set_brightness(self.light_sensor.get_brightness())
-        sleep, wake = self.NIGHT_COLOR, self.WAKE_COLOR
         digits = (self.hour_tens(hours), hours % 10, minutes // 10, minutes % 10)
         lit = 0
         for d in digits:
@@ -385,7 +411,7 @@ class Display:
         self.pixels2[1] = dot_color.to_tuple()
         self.pixels2[2] = self.OFF.to_tuple()
         self._show(sleep, wake)
-        self._remember("wake", hours, minutes, False, dot_color is not self.OFF, wake if filled else sleep)
+        self._remember(mode, hours, minutes, False, dot_color is not self.OFF, wake if filled else sleep)
         self.wake_filled = (filled, lit)
         self._shown_blank = digits[0] == ' '
 

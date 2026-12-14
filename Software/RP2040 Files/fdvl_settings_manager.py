@@ -108,6 +108,10 @@ class Settings:
         self.wake_window_minutes = _number(json, "wake_window_minutes", 60, 5, 240, True)
         self.wake_hold_minutes = _number(json, "wake_hold_minutes", 30, 0, 240, True)
         self.wake_color = _color(json, "wake_color", "0,255,0")
+        # Bedtime: during the last bedtime_window_minutes before the night color starts the lit
+        # segments fill with the night color, so a short look tells how long until bedtime.
+        self.bedtime_enabled = _flag(json, "bedtime_enabled", False)
+        self.bedtime_window_minutes = _number(json, "bedtime_window_minutes", 60, 5, 240, True)
 
         # Used by the setup page / logs only
         self.auto_time_sync = _flag(json, "auto_time_sync", True)
@@ -157,6 +161,8 @@ class Settings:
             "wake_window_minutes": self.wake_window_minutes,
             "wake_hold_minutes": self.wake_hold_minutes,
             "wake_color": self.wake_color.to_string(),
+            "bedtime_enabled": self.bedtime_enabled,
+            "bedtime_window_minutes": self.bedtime_window_minutes,
 
             "auto_time_sync": self.auto_time_sync,
             "logging_enabled": self.logging_enabled,

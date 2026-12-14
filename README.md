@@ -41,7 +41,7 @@ If you just would like to open and have a look at the Schematic and PCB, you can
 `Software/RP2040 Files/clock_setup.html` in Chrome or Edge. Choose the clock's port (the second one),
 then you can:
 - set the time: the clock gets the computer's time and time zone, including summer/winter time changes for the next 20 years (anywhere in the world), and can sync automatically on every connect;
-- set colors, brightness for bright/normal/dark rooms, a night color, and a wake-up display (the digits and the colon slowly change color before your wake-up time);
+- set colors, brightness for bright/normal/dark rooms, a night color, and a wake-up display (the digits and the colon slowly change color before your wake-up time) and a bedtime display (the same, from the day color to the night color, in the hour before the night starts);
 - choose " 5:57" (default) or "05:57" for the hours 0-9 (Misc → Leading zero for hours);
 - see the clock's event log (restarts, power cuts, time corrections).
 

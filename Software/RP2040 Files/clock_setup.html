@@ -318,6 +318,19 @@
         </div>
       </details>
 
+      <details open>
+        <summary>Bedtime</summary>
+        <p class="note">Before the night starts the lit segments slowly change from the day color to the night color, from left to right. A short look tells how long until bedtime. The night starts at the Night start time.</p>
+        <div class="setting-row">
+          <label for="bedtime_enabled">Bedtime display on</label>
+          <input type="checkbox" id="bedtime_enabled">
+        </div>
+        <div class="setting-row">
+          <label for="bedtime_window_minutes">Fill time before the night (minutes)</label>
+          <input type="number" id="bedtime_window_minutes">
+        </div>
+      </details>
+
       <details>
         <summary>Night</summary>
         <p class="note">The night color is used from the start to the end time, and as the "still sleeping" color of the wake-up display.</p>
@@ -748,7 +761,8 @@
       const known = id => id in settings;
       for (const id of ["wake_enabled", "wake_color", "min_brightness", "auto_time_sync",
                         "current_limit_pc_ma", "current_limit_charger_ma", "keep_color_when_dim",
-                        "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled"]) {
+                        "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled",
+                        "bedtime_enabled", "bedtime_window_minutes"]) {
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
@@ -777,9 +791,9 @@
         "night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end",
         "dst_mode",
         "min_brightness", "current_limit_pc_ma", "current_limit_charger_ma",
-        "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm"
+        "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "bedtime_window_minutes"
       ];
-      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "auto_time_sync", "logging_enabled"];
+      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_time_sync", "logging_enabled"];
       const settings = {};
       const known = id => !lastSettings || id in lastSettings;  // send only what the firmware knows
 
