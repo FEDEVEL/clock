@@ -16,24 +16,24 @@ def rt():
     return m
 
 
-def test_estimate_without_led_heat():
+def test_cold_board_reads_the_room():
     m = rt()
     r = m.RoomTemp()
-    assert r.estimate(30.0, 28.0) == pytest.approx(((30 - 4.49) + (28 - 2.74)) / 2)
-    assert r.estimate(None, 28.0) == pytest.approx(28 - 2.74)
+    assert r.estimate(24.0, 26.0) == 24.0          # just powered on: nothing to subtract, RTC first
+    assert r.estimate(None, 26.0) == 26.0          # RP2040 only when the RTC can't be read
     assert r.estimate(None, None) is None
 
 
-def test_led_heat_builds_up_over_minutes():
+def test_heat_builds_up_over_minutes():
     m = rt()
     r = m.RoomTemp()
     r.update(1.0, 0.0, 0)
     r.update(1.0, 0.0, 720_000)            # one time constant: 63 %
     assert r.left_w == pytest.approx(0.632, abs=0.01)
+    assert r.base_w == pytest.approx(0.632 * m.BASE_W, abs=0.01)
     r.update(1.0, 0.0, 720_000 * 6)
-    assert r.left_w == pytest.approx(1.0, abs=0.01)
-    # 1 W on the left warms the RTC by ~9.4 degrees more than the room: subtracted
-    assert r.estimate(30.0, None) == pytest.approx(30 - 4.49 - 9.44, abs=0.05)
+    # steady: the board's own heat (~4.5 degrees) plus 1 W on the left (~9.4 degrees) are subtracted
+    assert r.estimate(40.0, None) == pytest.approx(40 - 9.66 * m.BASE_W - 9.42, abs=0.05)
 
 
 def hue(m, rgb):

@@ -1,46 +1,49 @@
 """Room temperature from the clock's own sensors, and a "colder / warmer" tint for the day color.
 
-The RTC and the RP2040 sit on the PCB and are warmed by the board itself and by the LEDs, the left
-two digits (next to them) more than the right two. Model, fitted on board 1 (2026-12-13, 9 h of
-calibration against a room thermometer, private repo tools/tempfit.py):
-    sensor - room = c0 + cL * lag(P_left) + cR * lag(P_right)
-P = LED power in W (left / right two digits; the colon counts half to each), lag = first-order filter
-with a 12 min time constant. Error on that board: rms ~0.45 °C (average of both sensors) with a steady
-display, up to ~1.5 °C in the first 30 min after a big change. Other boards may need their own numbers.
+The RTC sits on the PCB and is warmed by the board itself and by the LEDs, the left two digits (next
+to it) more than the right two. Model (fitted on board 1, 13 Dec calibration; checked on 14 Dec
+morning and evening, private repo tools/tempmodel2.py):
+    sensor - room = cB * lag(P_base) + cL * lag(P_left) + cR * lag(P_right)
+P = power in W: the clock itself (P_base, 94 mA x 5 V) and the LEDs of the left / right two digits
+(the colon counts half to each); lag = first-order filter, 12 min. All lags start at 0 at power-on,
+like a cold board, so after the clock was off for a while the estimate is right from the start.
+The RP2040's sensor is only a fallback: its estimate was 0.4-0.8 °C too warm on the days the model
+was not fitted on, the RTC's 0.2-0.35 °C (rms 0.35-0.6 °C).
 """
 import math
 
 TAU_S = 720
-# The model starts as if the board were at room temperature. After a restart of a warm clock that
-# is wrong for a while, so the color waits until the filter has mostly caught up (~2.5 x TAU).
-SETTLE_MS = 30 * 60 * 1000
-RTC_COEF = (4.49, 9.44, 3.60)   # c0, cL, cR
-CPU_COEF = (2.74, 7.65, 5.27)
+BASE_W = 0.4675
+# A restart of a WARM clock looks like a cold start to the model (estimate too warm for a while),
+# so the color waits until the filter has caught up (45 min = 3.75 x TAU: 98 %).
+SETTLE_MS = 45 * 60 * 1000
+RTC_COEF = (9.66, 9.42, 3.57)   # cB, cL, cR  (°C per W)
+CPU_COEF = (5.86, 7.65, 5.26)
 
 
 class RoomTemp:
     def __init__(self):
-        # the board starts at room temperature: no LED heat stored yet
+        self.base_w = 0.0   # lagged powers: the board starts cold
         self.left_w = 0.0
         self.right_w = 0.0
         self._ms = None
 
     def update(self, left_w, right_w, now_ms):
-        """Feed the LED power (W) of the last few seconds."""
+        """Feed the LED power (W) of the last few seconds; the clock's own power is added here."""
         if self._ms is not None:
             dt = min(max(now_ms - self._ms, 0), 3600000) / 1000
             k = 1 - math.exp(-dt / TAU_S)
+            self.base_w += (BASE_W - self.base_w) * k
             self.left_w += (left_w - self.left_w) * k
             self.right_w += (right_w - self.right_w) * k
         self._ms = now_ms
 
     def estimate(self, rtc_c, cpu_c):
-        """Room temperature in °C from both sensors (average of the two estimates), or None."""
-        out = []
-        for value, (c0, cl, cr) in ((rtc_c, RTC_COEF), (cpu_c, CPU_COEF)):
+        """Room temperature in °C from the RTC (the RP2040 only if the RTC can't be read), or None."""
+        for value, (cb, cl, cr) in ((rtc_c, RTC_COEF), (cpu_c, CPU_COEF)):
             if value is not None:
-                out.append(value - (c0 + cl * self.left_w + cr * self.right_w))
-        return sum(out) / len(out) if out else None
+                return value - (cb * self.base_w + cl * self.left_w + cr * self.right_w)
+        return None
 
 
 # --- colder / warmer day color ----------------------------------------------------------------
