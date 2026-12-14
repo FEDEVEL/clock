@@ -53,6 +53,7 @@ def settings(**overrides):
         "night_color_hours_start": 22, "night_color_minutes_start": 0,
         "night_color_hours_end": 5, "night_color_minutes_end": 0,
         "dots_always_on": True, "dst_mode": -1,
+        "hour_leading_zero": True,  # older tests read "05:30"; the default (" 5:30") is tested in test_leading_zero.py
     }
     base.update(overrides)
     return base

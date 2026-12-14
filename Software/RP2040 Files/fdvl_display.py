@@ -70,6 +70,7 @@ class Display:
 
         # Dots always on
         self.DOTS_ALWAYS_ON = settings.dots_always_on
+        self.HOUR_LEADING_ZERO = settings.hour_leading_zero
 
         self.MIN_BRIGHTNESS = settings.min_brightness
         self.KEEP_COLOR_WHEN_DIM = settings.keep_color_when_dim
@@ -94,7 +95,8 @@ class Display:
         7: [1, 1, 1, 0, 0, 0, 0],
         8: [1, 1, 1, 1, 1, 1, 1],
         9: [1, 1, 1, 1, 0, 1, 1],
-        '-': [0, 0, 0, 0, 0, 0, 1]  # Middle bar for negative sign
+        '-': [0, 0, 0, 0, 0, 0, 1],  # Middle bar for negative sign
+        ' ': [0, 0, 0, 0, 0, 0, 0],  # dark (hour without leading zero)
     }
     SEGMENT_OFFSETS = [3, 4, 6, 0, 1, 2, 5]  # a, b, c, d, e, f, g
 
@@ -155,6 +157,7 @@ class Display:
         self._shown_small = 0
         self._shown_negative = False
         self._shown_dots = False
+        self._shown_blank = False  # first digit dark (hour without leading zero)
         self._shown_color = self.OFF
 
     def shown(self):
@@ -165,7 +168,7 @@ class Display:
             text = ""
         else:
             big, small = self._shown_big, self._shown_small
-            tens = "-" if self._shown_negative and big < 10 else str(big // 10)
+            tens = "-" if self._shown_negative and big < 10 else (" " if self._shown_blank else str(big // 10))
             text = "{}{}{}{:02d}".format(tens, big % 10, ":" if self._shown_dots else " ", small)
         return {
             "text": text,
@@ -186,6 +189,7 @@ class Display:
         self._shown_negative = negative
         self._shown_dots = dots
         self._shown_color = color if color is not None else self.OFF
+        self._shown_blank = False
 
 
     def set_brightness(self, mode: BrightnessMode):
@@ -256,12 +260,17 @@ class Display:
             led_idx = start_idx + self.SEGMENT_OFFSETS[i]
             pixels[led_idx] = color.to_tuple() if on else self.OFF.to_tuple()
 
-    def display_numbers(self, big, small, dots_always_on, color, brightness_mode = None, is_negative = False):
+    def hour_tens(self, hours):
+        """First digit of the time: ' ' (dark) for hours 0-9 unless the leading zero is wanted."""
+        return hours // 10 if hours >= 10 or self.HOUR_LEADING_ZERO else ' '
+
+    def display_numbers(self, big, small, dots_always_on, color, brightness_mode = None, is_negative = False,
+                        is_time = False):
         if self.color_override is not None:
             color = self.color_override
         if self.all_on_override:
-            big, small, dots_always_on, is_negative = 88, 88, True, False
-        h_tens = big // 10
+            big, small, dots_always_on, is_negative, is_time = 88, 88, True, False, False
+        h_tens = self.hour_tens(big) if is_time else big // 10
         h_units = big % 10
         m_tens = small // 10
         m_units = small % 10
@@ -285,6 +294,7 @@ class Display:
         self.pixels2[2] = self.OFF.to_tuple()   # LED231
         self._show(color)
         self._remember("numbers", big, small, is_negative, dot_color is not self.OFF, color)
+        self._shown_blank = h_tens == ' '
 
 
     def hsv_to_rgb(self, h, s=1.0, v=1.0) -> ColorSettings:
@@ -327,7 +337,7 @@ class Display:
 
         color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.DEFAULT_COLOR
 
-        self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode)
+        self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode, is_time=True)
 
     # Wake-up fill order inside one digit: left column (f, e), middle (a, g, d), right column (b, c),
     # so over the 4 digits the color sweeps from top-left to bottom-right.
@@ -351,13 +361,13 @@ class Display:
         else:
             self.set_brightness(self.light_sensor.get_brightness())
         sleep, wake = self.NIGHT_COLOR, self.WAKE_COLOR
-        digits = (hours // 10, hours % 10, minutes // 10, minutes % 10)
+        digits = (self.hour_tens(hours), hours % 10, minutes // 10, minutes % 10)
         lit = 0
         for d in digits:
             for on in self.DIGIT_PATTERNS[d]:
                 lit += on
         filled = lit if progress >= 1.0 else int(progress * lit)
-        left = sum(self.DIGIT_PATTERNS[hours // 10]) + sum(self.DIGIT_PATTERNS[hours % 10])
+        left = sum(self.DIGIT_PATTERNS[digits[0]]) + sum(self.DIGIT_PATTERNS[digits[1]])
         n = 0
         for pos, d in enumerate(digits):
             pattern = self.DIGIT_PATTERNS[d]
@@ -377,6 +387,7 @@ class Display:
         self._show(sleep, wake)
         self._remember("wake", hours, minutes, False, dot_color is not self.OFF, wake if filled else sleep)
         self.wake_filled = (filled, lit)
+        self._shown_blank = digits[0] == ' '
 
     def is_night(self, hours, minutes):
         """True if hours:minutes is inside the night color window (which may cross midnight)."""
@@ -433,7 +444,7 @@ class Display:
             return
         hours = rtc_time.hour
         minutes = rtc_time.min
-        h_tens = hours // 10
+        h_tens = self.hour_tens(hours)
         h_units = hours % 10
         m_tens = minutes // 10
         m_units = minutes % 10
@@ -515,3 +526,4 @@ class Display:
         self.set_brightness(BrightnessMode.NORMAL)  # Effect uses normal brightness
         self._show(None)
         self._remember("effect", hours, minutes, dots=True)
+        self._shown_blank = h_tens == ' '

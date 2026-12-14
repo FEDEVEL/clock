@@ -88,6 +88,8 @@ class Settings:
         self.night_color_minutes_end = _number(json, "night_color_minutes_end", 0, 0, 59, True)
 
         self.dots_always_on = bool(json.get("dots_always_on", False))
+        # "05:57" (True) or " 5:57" (False, default): the first hour digit stays dark for hours 0-9
+        self.hour_leading_zero = _flag(json, "hour_leading_zero", False)
 
         self.dst_mode = _number(json, "dst_mode", 0, -1, 1, True)
 
@@ -140,6 +142,7 @@ class Settings:
             "night_color_minutes_end": self.night_color_minutes_end,
 
             "dots_always_on": self.dots_always_on,
+            "hour_leading_zero": self.hour_leading_zero,
 
             "dst_mode": self.dst_mode,
 

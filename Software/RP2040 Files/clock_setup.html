@@ -475,6 +475,11 @@
         </div>
 
         <div class="setting-row">
+          <label for="hour_leading_zero">Leading zero for hours<span class="hint" data-text="On: 05:57. Off: 5:57 (the first digit stays dark from 0:00 to 9:59; uses less power and is calmer at night)."></span></label>
+          <input type="checkbox" id="hour_leading_zero">
+        </div>
+
+        <div class="setting-row">
           <label for="dst_mode">Old DST rule<span class="hint" data-text="Only used by clocks with old firmware, which cannot store a time zone. New firmware gets all time changes from the time zone sent by Sync Time."></span></label>
           <select id="dst_mode">
             <option value="-1">None</option>
@@ -774,7 +779,7 @@
         "min_brightness", "current_limit_pc_ma", "current_limit_charger_ma",
         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm"
       ];
-      const checkboxIds = ["dots_always_on", "keep_color_when_dim", "wake_enabled", "auto_time_sync", "logging_enabled"];
+      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "auto_time_sync", "logging_enabled"];
       const settings = {};
       const known = id => !lastSettings || id in lastSettings;  // send only what the firmware knows
 
