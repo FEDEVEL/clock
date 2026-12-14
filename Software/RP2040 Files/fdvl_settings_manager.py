@@ -116,6 +116,11 @@ class Settings:
         # segments fill with the night color, so a short look tells how long until bedtime.
         self.bedtime_enabled = _flag(json, "bedtime_enabled", False)
         self.bedtime_window_minutes = _number(json, "bedtime_window_minutes", 60, 5, 240, True)
+        # Day color a little colder (bluer) / warmer (redder) with the estimated room temperature
+        # (fdvl_roomtemp): neutral at temp_color_neutral, fully tinted temp_color_span degrees away
+        self.temp_color_enabled = _flag(json, "temp_color_enabled", False)
+        self.temp_color_neutral = _number(json, "temp_color_neutral", 21, 10, 30)
+        self.temp_color_span = _number(json, "temp_color_span", 4, 1, 10)
 
         # Used by the setup page / logs only
         self.auto_time_sync = _flag(json, "auto_time_sync", True)
@@ -169,6 +174,9 @@ class Settings:
             "wake_color": self.wake_color.to_string(),
             "bedtime_enabled": self.bedtime_enabled,
             "bedtime_window_minutes": self.bedtime_window_minutes,
+            "temp_color_enabled": self.temp_color_enabled,
+            "temp_color_neutral": self.temp_color_neutral,
+            "temp_color_span": self.temp_color_span,
 
             "auto_time_sync": self.auto_time_sync,
             "logging_enabled": self.logging_enabled,

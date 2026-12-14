@@ -84,6 +84,10 @@ class Display:
         self.WAKE_COLOR = settings.wake_color
         self.BEDTIME_ENABLED = settings.bedtime_enabled
         self.BEDTIME_WINDOW_MINUTES = settings.bedtime_window_minutes
+        self.TEMP_COLOR = settings.temp_color_enabled
+        self.TEMP_NEUTRAL_C = settings.temp_color_neutral
+        self.TEMP_SPAN_C = settings.temp_color_span
+        self.set_room_temp(self.room_c)
 
     # Seven-segment patterns (a, b, c, d, e, f, g)
     DIGIT_PATTERNS = {
@@ -137,6 +141,13 @@ class Display:
         self.WAKE_COLOR = ColorSettings(r = 0, g = 255, b = 0)
         self.BEDTIME_ENABLED = False
         self.BEDTIME_WINDOW_MINUTES = 60
+        self.TEMP_COLOR = False      # day color a little colder / warmer with the room temperature
+        self.TEMP_NEUTRAL_C = 21.0
+        self.TEMP_SPAN_C = 4.0
+        self.room_estimate = None    # latest room temperature estimate (status), even while settling
+        self.room_c = None           # estimated room temperature (fdvl_roomtemp), None = not known yet
+        self.day_color = self.DEFAULT_COLOR  # DEFAULT_COLOR, tinted if TEMP_COLOR
+        self.side_units = (0.0, 0.0)  # S of the left / right two digits (colon half each), for fdvl_roomtemp
         self.current_ma = 0      # estimated LED current of the last frame
         self.limited = False     # True if the last frame was dimmed to stay under the limit
         self.units = 0.0         # S of the power model for the last frame
@@ -196,6 +207,17 @@ class Display:
         self._shown_blank = False
 
 
+    def set_room_temp(self, room_c):
+        """New room temperature estimate (°C or None): recompute the day color."""
+        self.room_c = room_c
+        if self.TEMP_COLOR and room_c is not None:
+            from fdvl_roomtemp import tint
+            r, g, b = tint((self.DEFAULT_COLOR.r, self.DEFAULT_COLOR.g, self.DEFAULT_COLOR.b),
+                           room_c, self.TEMP_NEUTRAL_C, self.TEMP_SPAN_C)
+            self.day_color = ColorSettings(r=r, g=g, b=b)
+        else:
+            self.day_color = self.DEFAULT_COLOR
+
     def set_brightness(self, mode: BrightnessMode):
         if isinstance(mode, float): self.brightness = mode  # automatic brightness
         elif mode == BrightnessMode.BRIGHT: self.brightness = self.BRIGHT_BRIGHTNESS
@@ -240,11 +262,18 @@ class Display:
                 floor = 1.0 / low
                 if b < floor:
                     b = min(floor, 1.0)
-        total = 0
-        for px in (self.pixels1, self.pixels2):
-            for i in range(len(px)):
-                r, g, bl = px[i]
-                total += r + g + bl
+        left = right = 0
+        for i in range(len(self.pixels1)):
+            r, g, bl = self.pixels1[i]
+            if i < 14:
+                left += r + g + bl
+            else:
+                right += r + g + bl
+        for i in range(len(self.pixels2)):
+            r, g, bl = self.pixels2[i]
+            left += (r + g + bl) / 2
+            right += (r + g + bl) / 2
+        total = left + right
         units = total * b / 255
         allowed = max_units(self.current_limit_ma())
         self.limited = units > allowed
@@ -252,6 +281,7 @@ class Display:
             b = b * allowed / units
             units = allowed
         self.units = units
+        self.side_units = (units * left / total, units * right / total) if total else (0.0, 0.0)
         self.current_ma = led_ma(units)
         self.pixels1.brightness = b
         self.pixels2.brightness = b
@@ -343,10 +373,10 @@ class Display:
         if self.BEDTIME_ENABLED and self.color_override is None and not self.all_on_override:
             progress = self.bedtime_progress(hours, minutes, rtc_time.sec)
             if progress is not None:
-                self.show_bar(hours, minutes, progress, self.DEFAULT_COLOR, self.NIGHT_COLOR, "bedtime", brightness_mode)
+                self.show_bar(hours, minutes, progress, self.day_color, self.NIGHT_COLOR, "bedtime", brightness_mode)
                 return
 
-        color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.DEFAULT_COLOR
+        color = self.NIGHT_COLOR if self.is_night(hours, minutes) else self.day_color
 
         self.display_numbers(hours, minutes, self.DOTS_ALWAYS_ON, color, brightness_mode, is_time=True)
 

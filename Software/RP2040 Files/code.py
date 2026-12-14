@@ -64,6 +64,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             "light": display.light_sensor.read(),
             "rtc_temp": rtc.read_temperature(),  # °C, RTC chip on the PCB (warmed by the LEDs)
             "cpu_temp": round(microcontroller.cpu.temperature, 1),  # °C, RP2040 sensor (rough)
+            "room_temp": None if display.room_estimate is None else round(display.room_estimate, 1),  # estimate (fdvl_roomtemp)
             # for measuring RTC drift: 1 Hz ticks counted and ms since the last one
             "tick": None if ticker is None else ticker.tick,
             "since_tick_ms": None if ticker is None or ticker.last_edge_ms is None else now_ms() - ticker.last_edge_ms,
@@ -233,6 +234,25 @@ def main():
 
     edge = {"sec": None, "until": None}  # waiting for the RTC's new second after a 1 Hz edge
 
+    from fdvl_roomtemp import RoomTemp, SETTLE_MS
+    from fdvl_display import led_ma
+    room = RoomTemp()
+
+    def update_room_temp(now, estimate):
+        """LED power into the room-temperature model; every 30 s a new estimate for the display."""
+        left, right = display.side_units
+        units = left + right
+        w = led_ma(units) * 5 / 1000
+        room.update(w * left / units if units else 0.0, w * right / units if units else 0.0, now)
+        if estimate:
+            try:
+                cpu = microcontroller.cpu.temperature
+            except Exception:
+                cpu = None
+            est = room.estimate(rtc.read_temperature(), cpu)
+            display.room_estimate = est
+            display.set_room_temp(est if now >= SETTLE_MS else None)  # color only once settled
+
     def loop_once():
         settings_manager.update()
 
@@ -255,6 +275,8 @@ def main():
         if new_second and ticker.tick % HEARTBEAT_EVERY_S == 0:
             # into the RTC's battery-backed RAM: tells after a restart how long ago the clock was running
             rtc.write_heartbeat(display.current_ma, display.pixels1.brightness)
+        if new_second and ticker.tick % 10 == 0:
+            update_room_temp(now, ticker.tick % 30 == 0)
         buzzer.update()
         button_handler.update()
 

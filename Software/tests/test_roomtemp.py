@@ -1,0 +1,115 @@
+"""Room temperature estimate and the colder / warmer day color."""
+import importlib.util, json, os
+
+import pytest
+
+from .conftest import DT, settings
+
+HERE = os.path.dirname(__file__)
+
+
+def rt():
+    spec = importlib.util.spec_from_file_location(
+        "fdvl_roomtemp_t", os.path.join(HERE, "..", "RP2040 Files", "fdvl_roomtemp.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_estimate_without_led_heat():
+    m = rt()
+    r = m.RoomTemp()
+    assert r.estimate(30.0, 28.0) == pytest.approx(((30 - 4.49) + (28 - 2.74)) / 2)
+    assert r.estimate(None, 28.0) == pytest.approx(28 - 2.74)
+    assert r.estimate(None, None) is None
+
+
+def test_led_heat_builds_up_over_minutes():
+    m = rt()
+    r = m.RoomTemp()
+    r.update(1.0, 0.0, 0)
+    r.update(1.0, 0.0, 720_000)            # one time constant: 63 %
+    assert r.left_w == pytest.approx(0.632, abs=0.01)
+    r.update(1.0, 0.0, 720_000 * 6)
+    assert r.left_w == pytest.approx(1.0, abs=0.01)
+    # 1 W on the left warms the RTC by ~9.4 degrees more than the room: subtracted
+    assert r.estimate(30.0, None) == pytest.approx(30 - 4.49 - 9.44, abs=0.05)
+
+
+def hue(m, rgb):
+    return m.rgb_to_hsv(*rgb)[0]
+
+
+@pytest.mark.parametrize("rgb", [(120, 0, 210), (50, 100, 25), (0, 50, 255), (255, 80, 25)])
+def test_tint_direction(rgb):
+    m = rt()
+    assert m.tint(rgb, 21) == rgb
+    cold, warm = m.tint(rgb, 16), m.tint(rgb, 26)
+    assert cold != rgb or hue(m, rgb) == pytest.approx(m.COLD_HUE, abs=5)
+    # colder = closer to blue, warmer = closer to orange-red (on the color wheel)
+    dist = lambda h, t: abs((t - h + 180) % 360 - 180)
+    assert dist(hue(m, cold), m.COLD_HUE) <= dist(hue(m, rgb), m.COLD_HUE) + 1
+    assert dist(hue(m, warm), m.WARM_HUE) <= dist(hue(m, rgb), m.WARM_HUE) + 1
+    assert max(cold) == max(rgb) and max(warm) == max(rgb)   # same brightness
+
+
+def test_tint_is_limited_and_grey_stays():
+    m = rt()
+    assert m.tint((120, 0, 210), 40) == m.tint((120, 0, 210), 25)
+    assert m.tint((200, 200, 200), 15) == (200, 200, 200)
+    assert m.tint((120, 0, 210), None) == (120, 0, 210)
+
+
+def test_violet_examples():
+    m = rt()
+    cold, warm = m.tint((120, 0, 210), 17), m.tint((120, 0, 210), 25)
+    assert cold[2] == 210 and cold[0] < 60      # bluer
+    assert warm[0] == 210 and warm[2] < 120     # pinker
+
+
+def status(emu):
+    emu.received_json()
+    emu.send({"command": "status"})
+    emu.run(0.3)
+    return [r for r in emu.received_json() if "rtc_temp" in r][-1]
+
+
+@pytest.mark.parametrize("rtc_c, colder", [(15, True), (30, False)])
+def test_clock_tints_day_color(make_emu, rtc_c, colder):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), uptime=3600,
+                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210"))
+    emu.hw.rtc.regs[0x1A], emu.hw.rtc.regs[0x1B] = rtc_c, 0
+    emu.run(2)
+    assert emu.display.color == (120, 0, 210)      # no estimate yet
+    emu.run(35)
+    st = status(emu)
+    assert st["room_temp"] is not None
+    r, g, b = emu.display.color
+    if colder:
+        assert st["room_temp"] < 19 and r < 120 and b == 210
+    else:
+        assert st["room_temp"] > 23 and r == 210 and b < 210
+
+
+def test_off_by_default(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings(display_default_color="120,0,210"))
+    emu.hw.rtc.regs[0x1A] = 15
+    emu.run(35)
+    assert emu.display.color == (120, 0, 210)
+    assert status(emu)["room_temp"] is not None     # the estimate runs anyway (shown in status)
+
+
+def test_night_color_is_not_tinted(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 23, 0, 0), uptime=3600, settings=settings(temp_color_enabled=True))
+    emu.hw.rtc.regs[0x1A] = 15
+    emu.run(35)
+    assert emu.display.color == (255, 0, 0)
+
+
+def test_color_waits_until_the_estimate_settled(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0),
+                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210"))
+    emu.hw.rtc.regs[0x1A] = 15
+    emu.run(35)
+    assert status(emu)["room_temp"] is not None
+    assert emu.display.color == (120, 0, 210)      # just started: estimate shown, color not changed yet
