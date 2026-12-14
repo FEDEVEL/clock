@@ -357,6 +357,7 @@ class Display:
             for on in self.DIGIT_PATTERNS[d]:
                 lit += on
         filled = lit if progress >= 1.0 else int(progress * lit)
+        left = sum(self.DIGIT_PATTERNS[hours // 10]) + sum(self.DIGIT_PATTERNS[hours % 10])
         n = 0
         for pos, d in enumerate(digits):
             pattern = self.DIGIT_PATTERNS[d]
@@ -368,7 +369,7 @@ class Display:
                     n += 1
                 else:
                     self.pixels1[idx] = self.OFF.to_tuple()
-        colon = wake if progress >= 1.0 else sleep
+        colon = wake if filled >= left else sleep  # the colon is part of the bar: wake color once the hours are full
         dot_color = colon if self.DOTS_ALWAYS_ON or self.ticker.get_tick() % 2 else self.OFF
         self.pixels2[0] = dot_color.to_tuple()
         self.pixels2[1] = dot_color.to_tuple()

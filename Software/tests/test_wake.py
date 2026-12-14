@@ -95,3 +95,17 @@ def test_bad_wake_settings_rejected(make_emu):
     emu.run(0.5)
     assert any(r.get("ok") is False for r in emu.received_json())
     assert_alive(emu)
+
+
+@pytest.mark.parametrize("h, m, colon", [
+    (5, 0, SLEEP),    # nothing filled
+    (5, 25, SLEEP),   # 9 of 22 filled: the hours "05" (11 segments) are not full yet
+    (5, 30, WAKE),    # 11 of 22: hours full -> the colon joins the bar
+    (5, 50, WAKE),    # almost all wake color: the colon must not stay red (seen on the clock)
+    (6, 0, WAKE),
+])
+def test_colon_is_part_of_the_bar(make_emu, h, m, colon):
+    emu = run_at(make_emu, h, m, dots_always_on=True)
+    d = emu.display
+    assert d.colon_on
+    assert d.dots_raw[0] == colon and d.dots_raw[1] == colon
