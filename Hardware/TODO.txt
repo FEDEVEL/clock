@@ -1,0 +1,3 @@
+V1I1: Has to be fixed
+- Replace R136 (10k) by 100k. This improves brightness reading.
+- Replace SW103, SW104, SW105 with a switch with taller plastic. The current switch is not going above enclosure so it is not easy to press it.
