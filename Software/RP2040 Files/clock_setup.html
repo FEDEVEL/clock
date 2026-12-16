@@ -397,7 +397,7 @@
             <option value="custom">Custom</option>
           </select>
         </div>
-        <p class="note hidden" id="previewNote">The clock shows this day color now, to try it. Save Settings keeps it; otherwise the clock goes back to the saved color when you close Colors or after 2 minutes.</p>
+        <p class="note hidden" id="previewNote">The clock shows this day color now (with the room color when it is on), to try it. Save Settings keeps it; otherwise the clock goes back to the saved color when you close Colors or after 2 minutes.</p>
         <div class="color-row">
           <label>Day color<span class="hint" data-text="The color of the time during the day."></span></label>
           <label class="color-picker">
@@ -725,8 +725,8 @@
     const TIMER_COLORS = { display_positive_color: "0,120,40", display_negative_color: "255,15,10",
                            display_stopwatch_color: "0,40,255" };
     const THEMES = {
-      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,80,170", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
-      ocean:    { name: "Ocean (blue)", display_default_color: "0,50,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      ocean:    { name: "Ocean (blue)", display_default_color: "0,25,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
       sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS },
       lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS },
       orange:   { name: "Orange", display_default_color: "170,48,0", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
@@ -764,6 +764,17 @@
       themeSelect.value = currentTheme();
     }));
     document.getElementById("display_default_color").addEventListener("input", previewDayColor);
+    ["temp_color_enabled", "temp_color_neutral", "temp_color_span"].forEach(id =>
+      document.getElementById(id).addEventListener("input", previewDayColor));
+
+    // What the clock would show now: the day color, with the room temperature change when it is on.
+    function previewColor() {
+      const day = colorFieldValue(document.getElementById("display_default_color"));
+      const neutral = parseFloat(document.getElementById("temp_color_neutral").value);
+      const span = parseFloat(document.getElementById("temp_color_span").value);
+      if (!document.getElementById("temp_color_enabled").checked || clockRoomTemp === null || isNaN(neutral) || !(span > 0)) return day;
+      return tintLed(day.split(",").map(Number), clockRoomTemp, neutral, span).join(",");
+    }
 
     // Try a color on the clock: picking a theme or a day color shows it on the clock straight away
     // (test_display, not saved). It ends on Save, when Colors closes, on disconnect, or after 2 minutes.
@@ -772,7 +783,7 @@
       if (!writer) return;
       clearTimeout(previewSendTimer);
       previewSendTimer = setTimeout(() => {   // a color picker sends many inputs: only the last one
-        request({ command: "test_display", color: colorFieldValue(document.getElementById("display_default_color")) });
+        request({ command: "test_display", color: previewColor() });
       }, 150);
       document.getElementById("previewNote").classList.remove("hidden");
       clearTimeout(previewTimer);
