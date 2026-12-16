@@ -721,6 +721,7 @@
     }
 
     function changeConnectedState(isConnected) {
+      if (!isConnected) startClockTime(false);
       connectionModal.classList.toggle("hidden", isConnected);
       mainModal.classList.toggle("hidden", !isConnected);
       connected = isConnected;
@@ -802,6 +803,7 @@
       console.log("Connected to board.");
       changeConnectedState(true);
       await send({ command: "get_info" });
+      startClockTime(true);
     }
 
     async function send(obj) {
@@ -976,7 +978,7 @@
       const num = id => parseInt(val(id).value);
       const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
       const text = {};
-      text.time = (val("tzName").textContent || "").split(",")[0];
+      text.time = clockTimeText();
       const theme = THEMES[themeSelect.value];
       text.colors = theme ? theme.name.replace(/ \(.*\)/, "") : "Custom";
       text.brightness = on("auto_brightness") ? "Automatic" : "Fixed levels";
@@ -1219,8 +1221,42 @@
         "Detailed log: " + detailLog.length + " samples" + (on ? " (recording every 30 s)" : "") : "";
     }
 
+    // One "status" request at a time (the clock time and the detailed log share it).
+    let statusPromise = null;
+    function getStatus() {
+      if (!statusPromise) {
+        statusPromise = request({ command: "status" }).finally(() => { statusPromise = null; });
+      }
+      return statusPromise;
+    }
+
+    // The clock's own time, shown in the Time section's title. Read every 10 s, counted on in between.
+    var clockTime = null;   // { secs: seconds of the day on the clock, at: Date.now() when read }
+    var clockTimer = null;  // var: changeConnectedState() may run before this line
+    async function readClockTime() {
+      const r = await getStatus();
+      const m = r && r.ok && /(\d\d):(\d\d):(\d\d)$/.exec(r.time || "");
+      clockTime = m ? { secs: (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]), at: Date.now() } : null;
+      updateSummaries();
+    }
+    function clockTimeText() {
+      if (!clockTime) return "";
+      const s = Math.floor(clockTime.secs + (Date.now() - clockTime.at) / 1000) % 86400;
+      return String(Math.floor(s / 3600)).padStart(2, "0") + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0");
+    }
+    function startClockTime(on) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+      clockTime = null;
+      if (on) {
+        readClockTime();
+        let n = 0;
+        clockTimer = setInterval(() => { if (++n % 10 === 0) readClockTime(); else updateSummaries(); }, 1000);
+      }
+    }
+
     async function logSample() {
-      const r = await request({ command: "status" });
+      const r = await getStatus();
       if (r && r.ok) {
         delete r.ok;
         delete r.command;
