@@ -78,7 +78,7 @@ class Settings:
         self.off_brightness = _number(json, "off_brightness", 0.01, 0, 1)
 
         self.display_default_color = _color(json, "display_default_color", "50,100,25")
-        self.display_positive_color = _color(json, "display_positive_color", "0,255,0")
+        self.display_positive_color = _color(json, "display_positive_color", "0,180,255")  # cyan: green looked like the clock
         self.display_negative_color = _color(json, "display_negative_color", "255,0,0")
         self.display_stopwatch_color = _color(json, "display_stopwatch_color", "0,0,255")
         self.display_night_color = _color(json, "display_night_color", "255,0,0")

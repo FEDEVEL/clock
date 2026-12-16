@@ -837,14 +837,16 @@
                            display_stopwatch_color: "0,40,255" };
     const THEMES = {
       lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
-      ocean:    { name: "Ocean (blue)", display_default_color: "0,25,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
-      sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS },
+      ocean:    { name: "Ocean (blue)", display_default_color: "0,25,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS,
+                  display_stopwatch_color: "255,110,10" },  // blue stopwatch looked like the clock
+      sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS,
+                  display_negative_color: "150,0,255" },  // red overtime looked like the clock
       lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS },
       orange:   { name: "Orange", display_default_color: "170,48,0", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
       candle:   { name: "Candle (warm yellow)", display_default_color: "255,150,10", display_night_color: "255,25,0", wake_color: "255,110,10", ...TIMER_COLORS },
       white:    { name: "White", display_default_color: "255,220,200", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
       original: { name: "Azure (default)", display_default_color: "50,100,25", display_night_color: "255,0,0", wake_color: "0,255,0",
-                  display_positive_color: "0,255,0", display_negative_color: "255,0,0", display_stopwatch_color: "0,0,255" },
+                  display_positive_color: "0,180,255", display_negative_color: "255,0,0", display_stopwatch_color: "0,0,255" },  // green timer looked like the clock
     };
     const themeSelect = document.getElementById("theme");
     for (const [key, t] of Object.entries(THEMES)) {
