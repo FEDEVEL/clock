@@ -330,8 +330,8 @@
 
     <form id="settingsForm">
 
-      <details open>
-        <summary>Time</summary>
+      <details>
+        <summary>Time <span class="summary-value" data-summary="time"></span></summary>
         <div class="setting-row"><label>Time zone</label><span id="tzName" style="margin-left:auto"></span></div>
         <p class="note" id="tzSummary"></p>
         <div class="setting-row">
@@ -342,8 +342,8 @@
         <p class="status-line" id="syncStatus"></p>
       </details>
 
-      <details open>
-        <summary>Colors</summary>
+      <details>
+        <summary>Colors <span class="summary-value" data-summary="colors"></span></summary>
         <div class="setting-row">
           <label for="theme">Theme<span class="hint" data-text="Picks matching day, night, wake-up and timer colors in one go. You can still change each color afterwards; then the theme shows Custom. Save Settings sends them to the clock."></span></label>
           <select id="theme">
@@ -366,8 +366,8 @@
         </div>
       </details>
 
-      <details open>
-        <summary>Brightness</summary>
+      <details>
+        <summary>Brightness <span class="summary-value" data-summary="brightness"></span></summary>
         <div class="setting-row">
           <label for="auto_brightness">Automatic brightness<span class="hint" data-text="The brightness follows the room light smoothly: bright in daylight, very dim in a dark bedroom. When off, the three Brightness levels (Advanced) are used."></span></label>
           <input type="checkbox" id="auto_brightness">
@@ -383,7 +383,7 @@
       </details>
 
       <details>
-        <summary>Night time <span class="summary-value" id="nightSummary"></span></summary>
+        <summary>Night time <span class="summary-value" data-summary="night"></span></summary>
         <p class="note">From the start to the end time the clock shows the night color (see Colors).</p>
 
         <div class="setting-row">
@@ -407,8 +407,8 @@
         </div>
       </details>
 
-      <details open>
-        <summary>Wake-up</summary>
+      <details>
+        <summary>Wake-up <span class="summary-value" data-summary="wake"></span></summary>
         <p class="note">Before the wake-up time the lit segments slowly change from the night color to the wake-up color, from left to right. A short look tells how much time is left. At the wake-up time the whole clock shows the wake-up color.</p>
         <div class="setting-row">
           <label for="wake_enabled">Wake-up display on</label>
@@ -427,8 +427,8 @@
         </div>
       </details>
 
-      <details open>
-        <summary>Bedtime</summary>
+      <details>
+        <summary>Bedtime <span class="summary-value" data-summary="bedtime"></span></summary>
         <p class="note">Before the night starts the lit segments slowly change from the day color to the night color, from left to right. A short look tells how long until bedtime. The night starts at the Night start time.</p>
         <div class="setting-row">
           <label for="bedtime_enabled">Bedtime display on</label>
@@ -440,8 +440,8 @@
         </div>
       </details>
 
-      <details open>
-        <summary>Sounds</summary>
+      <details>
+        <summary>Sounds <span class="summary-value" data-summary="sounds"></span></summary>
         <div class="setting-row">
           <label for="chime_wake">Beep at the wake-up time<span class="hint" data-text="A short rising chime when the wake-up fill is complete. Only while the wake-up display is on, and only once a day."></span></label>
           <button type="button" class="small-button" data-chime="wake">Play</button>
@@ -475,8 +475,8 @@
           </div>
       </details>
 
-      <details open>
-        <summary>Room temperature color</summary>
+      <details>
+        <summary>Room temperature color <span class="summary-value" data-summary="tempcolor"></span></summary>
         <p class="note">The clock estimates the room temperature from its own sensors. When it is on, the day color looks a little colder (bluer) when the room is cool and warmer (redder) when the room is warm.</p>
         <div class="setting-row">
           <label for="temp_color_enabled">Colder / warmer day color</label>
@@ -965,17 +965,32 @@
       document.getElementById("wake_time").disabled = !known("wake_hour");
       COLOR_IDS.forEach(bindColorPicker);
       themeSelect.value = currentTheme();
-      updateNightSummary();
+      updateSummaries();
     }
 
-    const NIGHT_IDS = ["night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end"];
-    function updateNightSummary() {
-      const [hs, ms, he, me] = NIGHT_IDS.map(id => parseInt(document.getElementById(id).value));
+    // The title of every section shows its current value, so the page reads as a short overview
+    // and the sections can stay closed until someone wants to change something.
+    function updateSummaries() {
+      const val = id => document.getElementById(id);
+      const on = id => val(id).checked;
+      const num = id => parseInt(val(id).value);
       const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
-      document.getElementById("nightSummary").textContent =
-        [hs, ms, he, me].some(isNaN) ? "" : hhmm(hs, ms) + " – " + hhmm(he, me);
+      const text = {};
+      text.time = (val("tzName").textContent || "").split(",")[0];
+      const theme = THEMES[themeSelect.value];
+      text.colors = theme ? theme.name.replace(/ \(.*\)/, "") : "Custom";
+      text.brightness = on("auto_brightness") ? "Automatic" : "Fixed levels";
+      const night = ["night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end"].map(num);
+      text.night = night.some(isNaN) ? "" : hhmm(night[0], night[1]) + " \u2013 " + hhmm(night[2], night[3]);
+      text.wake = on("wake_enabled") ? val("wake_time").value : "Off";
+      text.bedtime = on("bedtime_enabled") ? val("bedtime_window_minutes").value + " min before the night" : "Off";
+      const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
+      text.sounds = beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off";
+      text.tempcolor = on("temp_color_enabled") ? "On" : "Off";
+      document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
     }
-    NIGHT_IDS.forEach(id => document.getElementById(id).addEventListener("input", updateNightSummary));
+    document.getElementById("settingsForm").addEventListener("input", updateSummaries);
+    document.getElementById("settingsForm").addEventListener("change", updateSummaries);
 
     // The clock stores LED values. An LED's light is linear in its value (80 of 255 = 31 % of the light),
     // a screen color is not (sRGB gamma ~2.2: 80 looks much darker). The page shows and takes screen colors
@@ -1100,6 +1115,7 @@
       const nowMin = (Date.now() - EPOCH_2000) / 60000;
       const next = tz.changes.find(c => c[0] > nowMin);
       document.getElementById("tzName").textContent = (tz.name || "this computer's time zone") + ", " + formatOffset(now);
+      updateSummaries();
       let text;
       if (next) {
         const when = new Date(EPOCH_2000 + next[0] * 60000);

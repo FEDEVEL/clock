@@ -61,6 +61,7 @@ const FAKE_SERIAL = () => {
   await page.fill('#night_color_hours_start', '22');
 
   // 3) sync time
+  await page.evaluate(() => { document.getElementById('syncTimeButton').closest('details').open = true; });
   await page.click('#syncTimeButton');
   await waitDialog();
 
