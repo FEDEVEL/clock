@@ -399,6 +399,25 @@
             <span class="swatch"></span>
           </label>
         </div>
+        <h3 class="subhead">Room temperature color</h3>
+        <p class="note">The clock estimates the room temperature from its own sensors. When it is on, the day color looks a little colder (bluer) when the room is cool and warmer (redder) when the room is warm.</p>
+        <div class="setting-row">
+          <label for="temp_color_enabled">Colder / warmer day color</label>
+          <input type="checkbox" id="temp_color_enabled">
+        </div>
+        <div class="setting-row">
+          <label for="temp_color_neutral">Normal room temperature (°C)<span class="hint" data-text="At this temperature the day color is unchanged."></span></label>
+          <input type="number" step="0.5" id="temp_color_neutral">
+        </div>
+        <div class="setting-row">
+          <label for="temp_color_span">Full change at (± °C)<span class="hint" data-text="How many degrees colder or warmer the room must be for the strongest color change. Smaller = a stronger effect."></span></label>
+          <input type="number" step="0.5" id="temp_color_span">
+        </div>
+        <div class="temp-bar-wrap">
+          <div class="temp-bar" id="tempBar"></div>
+          <div class="temp-marker hidden" id="tempMarker"></div>
+        </div>
+        <div class="temp-bar-labels"><span id="tempLow"></span><span id="tempNow"></span><span id="tempHigh"></span></div>
       </details>
 
       <details>
@@ -510,27 +529,6 @@
           </div>
       </details>
 
-      <details>
-        <summary>Room temperature color <span class="summary-value" data-summary="tempcolor"></span></summary>
-        <p class="note">The clock estimates the room temperature from its own sensors. When it is on, the day color looks a little colder (bluer) when the room is cool and warmer (redder) when the room is warm.</p>
-        <div class="setting-row">
-          <label for="temp_color_enabled">Colder / warmer day color</label>
-          <input type="checkbox" id="temp_color_enabled">
-        </div>
-        <div class="setting-row">
-          <label for="temp_color_neutral">Normal room temperature (°C)<span class="hint" data-text="At this temperature the day color is unchanged."></span></label>
-          <input type="number" step="0.5" id="temp_color_neutral">
-        </div>
-        <div class="setting-row">
-          <label for="temp_color_span">Full change at (± °C)<span class="hint" data-text="How many degrees colder or warmer the room must be for the strongest color change. Smaller = a stronger effect."></span></label>
-          <input type="number" step="0.5" id="temp_color_span">
-        </div>
-        <div class="temp-bar-wrap">
-          <div class="temp-bar" id="tempBar"></div>
-          <div class="temp-marker hidden" id="tempMarker"></div>
-        </div>
-        <div class="temp-bar-labels"><span id="tempLow"></span><span id="tempNow"></span><span id="tempHigh"></span></div>
-      </details>
 
 
 
@@ -744,6 +742,7 @@
         setColorField(input, t[id]);
         input.dispatchEvent(new Event("input"));  // updates the swatch
       }
+      updateSummaries();  // title and the room temperature bar follow the new colors
     });
     COLOR_IDS.forEach(id => document.getElementById(id).addEventListener("input", () => {
       themeSelect.value = currentTheme();
@@ -1028,8 +1027,9 @@
       text.bedtime = on("bedtime_enabled") ? val("bedtime_window_minutes").value + " min before the night" : "Off";
       const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
       text.sounds = beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off";
-      text.tempcolor = on("temp_color_enabled") ? "On" : "Off";
-      if (clockRoomTemp !== null) text.tempcolor += ", room " + clockRoomTemp.toFixed(1) + " \u00b0C";
+      if (on("temp_color_enabled")) {
+        text.colors += clockRoomTemp === null ? ", room color on" : ", room " + clockRoomTemp.toFixed(1) + " \u00b0C";
+      }
       document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
       drawTempBar();
     }
