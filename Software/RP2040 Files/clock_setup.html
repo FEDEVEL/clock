@@ -204,9 +204,23 @@
 
     .small-button {
       width: auto;
-      margin: 0 0.6rem 0 auto;
+      margin: 0 1rem 0 auto;
       padding: 0.3rem 0.8rem;
       font-size: 0.9rem;
+    }
+
+    /* Play button and checkbox side by side at the right, in the same place on every row */
+    .setting-row .small-button + input[type="checkbox"] {
+      margin-left: 0;
+    }
+
+    .subhead {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #444;
+      margin: 1rem 0 0.2rem;
+      padding-top: 0.8rem;
+      border-top: 1px solid #ddd;
     }
 
     .alert {
@@ -365,11 +379,10 @@
           <input type="checkbox" id="chime_bedtime">
         </div>
         <div class="setting-row">
-          <label for="chime_volume">Beep volume (1 = softest, 10 = loudest)<span class="hint" data-text="For both beeps above. Play uses the number here, so you can try a volume before you save. The timer alarm always plays at full volume."></span></label>
-          <input type="number" id="chime_volume" min="1" max="10" step="1">
+          <label for="chime_volume">Beep volume (1-10)<span class="hint" data-text="1 = softest, 10 = loudest. For both beeps above. Play uses the number here, so you can try a volume before you save. The timer alarm always plays at full volume."></span></label>
+          <input type="number" id="chime_volume">
         </div>
-        <details>
-          <summary>Timer alarm</summary>
+        <h3 class="subhead">Timer alarm</h3>
           <div class="setting-row">
             <label for="buzzer_frequency">Pitch (Hz)<span class="hint" data-text="The buzzer is loudest at about 2300 Hz."></span></label>
             <input type="number" id="buzzer_frequency">
@@ -386,7 +399,6 @@
             <label for="buzzer_max_cycles">Number of beeps</label>
             <input type="number" id="buzzer_max_cycles">
           </div>
-        </details>
       </details>
 
       <details open>
