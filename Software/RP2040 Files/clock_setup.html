@@ -239,7 +239,6 @@
       width: auto;
     }
     .control-state {
-      float: right;
       font-weight: 600;
       color: #222;
     }
@@ -415,7 +414,7 @@
     <details class="part" id="controlSection" open>
       <summary>Control <span class="summary-value" data-summary="time"></span></summary>
       <p class="note hidden" id="controlOld">This clock's firmware has no remote control yet. Update it (below) first.</p>
-      <h3 class="subhead">Timer <span class="control-state" id="timerState"></span></h3>
+      <h3 class="subhead">Timer<span class="control-state" id="timerState"></span></h3>
       <div class="control-row">
         <button type="button" class="ctl" data-timer="60">1 min</button>
         <button type="button" class="ctl" data-timer="300">5 min</button>
@@ -432,7 +431,7 @@
         <button type="button" class="ctl" data-cmd="timer" data-action="resume">Resume</button>
         <button type="button" class="ctl" data-cmd="timer" data-action="stop">Stop</button>
       </div>
-      <h3 class="subhead">Stopwatch <span class="control-state" id="stopwatchState"></span></h3>
+      <h3 class="subhead">Stopwatch<span class="control-state" id="stopwatchState"></span></h3>
       <div class="control-row">
         <button type="button" class="ctl" data-cmd="stopwatch" data-action="start">Start</button>
         <button type="button" class="ctl" data-cmd="stopwatch" data-action="stop">Stop</button>
@@ -1596,6 +1595,12 @@
       const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
       return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
     }
+    // 1515 -> "25 min 15 s", 3725 -> "1 h 2 min 5 s", 45 -> "45 s"
+    function fmtWords(sec) {
+      sec = Math.abs(Math.round(sec));
+      const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+      return [h && h + " h", (h || m) && m + " min", s + " s"].filter(Boolean).join(" ");
+    }
     function renderControl() {
       const timerEl = document.getElementById("timerState"), swEl = document.getElementById("stopwatchState");
       if (!timerEl) return;
@@ -1607,16 +1612,17 @@
         w = controlState.stopwatch || { state: "off" };
         if (t.state === "running" || t.state === "finished") {
           const left = t.seconds - gone;
-          if (left > 0) timerText = fmtDuration(left) + " left";
-          else if (left > -600) timerText = "finished " + fmtDuration(left) + " ago";
+          if (left > 0) timerText = fmtWords(left);
+          else if (left > -600) timerText = "finished " + fmtWords(left) + " ago";
         } else if (t.state === "paused") {
-          timerText = "paused at " + fmtDuration(t.seconds);
+          timerText = fmtWords(t.seconds) + " (paused)";
         }
-        if (w.state === "running") swText = fmtDuration(w.seconds + gone) + " running";
-        else if (w.state === "stopped" && w.seconds > 0) swText = fmtDuration(w.seconds) + " stopped";
+        if (w.state === "running") swText = fmtWords(w.seconds + gone);
+        else if (w.state === "stopped" && w.seconds > 0) swText = fmtWords(w.seconds) + " (stopped)";
       }
-      timerEl.textContent = timerText;
-      swEl.textContent = swText;
+      // right after the title: "Timer: 25 min 15 s"
+      timerEl.textContent = timerText ? ": " + timerText : "";
+      swEl.textContent = swText ? ": " + swText : "";
       const enable = (sel, on) => document.querySelectorAll(sel).forEach(b => { b.disabled = !on; });
       const ok = connected && controlState !== null;
       enable("#controlSection button.ctl", ok);
