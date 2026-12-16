@@ -1272,7 +1272,8 @@
       const num = id => parseInt(val(id).value);
       const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
       const text = {};
-      text.time = clockTimeText();
+      // the clock's room temperature estimate (from its own sensors, so roughly) next to its time
+      text.time = (clockRoomTemp === null || !clockTime ? "" : "~" + clockRoomTemp.toFixed(1) + " \u00b0C \u00a0 ") + clockTimeText();
       const theme = THEMES[themeSelect.value];
       text.colors = theme ? theme.name.replace(/ \(.*\)/, "") : "Custom";
       text.brightness = on("auto_brightness") ? "Automatic" : "Fixed levels";
