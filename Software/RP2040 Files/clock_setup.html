@@ -202,6 +202,17 @@
       margin: 0.3rem 0;
     }
 
+    .alert {
+      background: #e8f0fe;
+      border: 2px solid #1a73e8;
+      border-radius: 10px;
+      color: #174ea6;
+      font-size: 1.1rem;
+      font-weight: 600;
+      padding: 0.8rem 1rem;
+      margin: 0.8rem 0;
+    }
+
     .status-line {
       font-size: 0.95rem;
       margin: 0.4rem 0;
@@ -278,13 +289,10 @@
 <body>
   <div id="connectionModal" class="modal">
     <h1>Connect Device</h1>
-    <p class="note">Plug the clock into this computer with a USB cable, click <b>Connect to Board</b> and
-      pick <b>FDVL Clock</b> in the list.</p>
-    <p class="note">Clocks with older firmware are called <i>Pico</i> and show two ports: pick the second one
-      (the one ending in 3 on a Mac, usually the higher COM number on Windows). If you pick the wrong one,
-      this page tells you.</p>
-    <button id="connectButton">Connect to Board</button>
-    <p class="note hidden" id="connectError"></p>
+    <p class="alert hidden" id="noSerial">This page needs Chrome or Edge on a computer.
+      Safari and Firefox can't connect to USB devices.</p>
+    <p class="alert hidden" id="connectError"></p>
+    <button id="connectButton">Connect to FDVL Clock</button>
   </div>
 
   <div id="mainModal" class="modal hidden">
@@ -629,16 +637,23 @@
     changeConnectedState(false);
 
     document.getElementById("connectButton").addEventListener("click", connectSerial);
+    if (!("serial" in navigator)) {
+      // Web Serial: Chrome, Edge, Opera on a computer only
+      document.getElementById("noSerial").classList.remove("hidden");
+      document.getElementById("connectButton").disabled = true;
+    }
     document.getElementById("sendButton").addEventListener("click", sendSettings);
     document.getElementById("syncTimeButton").addEventListener("click", () => syncTime(false));
     document.getElementById("eventsButton").addEventListener("click", showEvents);
     document.getElementById("downloadButton").addEventListener("click", downloadDiagnostics);
     document.getElementById("logging_enabled").addEventListener("change", updateLogging);
 
-    function showConnectError(text) {
+    function showConnectError(text, buttonText) {
       const el = document.getElementById("connectError");
       el.textContent = text;
       el.classList.toggle("hidden", !text);
+      // the button says what to do next: people look at the button, not at the text
+      document.getElementById("connectButton").textContent = buttonText || "Connect to FDVL Clock";
     }
 
     async function closePort() {
@@ -666,17 +681,23 @@
         return;
       }
       lastSettings = null;
+      buffer = "";  // nothing left over from a port tried before (the console sends half lines)
       readLoop();
+      await writer.write(encoder.encode("\n"));  // ends any half line the clock may still hold
       // The clock's own port answers at once. The other one is the clock's console (developer
-      // option on, or an older clock): it never answers.
+      // option on): it never answers. Asked twice, in case the first request got lost.
       await send({ command: "get_settings" });
       for (let i = 0; i < 30 && !lastSettings; i++) {
+        if (i === 15) await send({ command: "get_settings" });
         await new Promise(r => setTimeout(r, 100));
       }
       if (!lastSettings) {
         await closePort();
-        showConnectError("This is the clock's console port, not its settings port. Click Connect to Board " +
-                         "again and pick the other port of the clock.");
+        // a Mac names the clock's ports ...01 (developer) and ...03 (settings); Windows uses COM numbers
+        const mac = /Mac/.test(navigator.userAgent);
+        showConnectError("That was the clock's developer port. Please pick the other FDVL Clock in the list" +
+                         (mac ? " (the one ending in 03)." : "."),
+                         mac ? "Connect again: pick the one ending in 03" : "Connect again: pick the other FDVL Clock");
         return;
       }
       console.log("Connected to board.");
@@ -701,7 +722,8 @@
               if (!line.trim()) continue;
               let data;
               try {
-                data = JSON.parse(line.trim());
+                const start = line.indexOf("{");  // skip anything before the JSON
+                data = JSON.parse(line.slice(start < 0 ? 0 : start).trim());
               } catch (err) {
                 console.warn("JSON parse error:", err, "Line:", line);
                 continue;
@@ -758,7 +780,7 @@
         closePort().then(() => {
           changeConnectedState(false);
           showConnectError("Settings saved. The clock restarts to change its USB ports: " +
-                           "click Connect to Board again in a few seconds.");
+                           "connect again in a few seconds.", "Connect again");
         });
         return;
       }
