@@ -512,6 +512,13 @@
             <span class="swatch"></span>
           </label>
         </div>
+        <div class="color-row">
+          <label>Wake-up color<span class="hint" data-text="The color the clock turns at the wake-up time (see Wake-up). Every theme brings its own."></span></label>
+          <label class="color-picker">
+            <input type="color" id="wake_color">
+            <span class="swatch"></span>
+          </label>
+        </div>
         <h3 class="subhead">Room temperature color</h3>
         <p class="note">The clock estimates the room temperature from its own sensors. When it is on, the day color looks a little colder (bluer) when the room is cool and warmer (redder) when the room is warm.</p>
         <div class="setting-row">
@@ -587,13 +594,7 @@
           <label for="wake_time">Wake-up time</label>
           <input type="time" id="wake_time" value="06:00">
         </div>
-        <div class="color-row">
-          <label>Wake-up color</label>
-          <label class="color-picker">
-            <input type="color" id="wake_color">
-            <span class="swatch"></span>
-          </label>
-        </div>
+        <p class="note">The wake-up color is set with the theme, in Colors.</p>
       </details>
 
       <details>
@@ -836,12 +837,14 @@
     const TIMER_COLORS = { display_positive_color: "0,120,40", display_negative_color: "255,15,10",
                            display_stopwatch_color: "0,40,255" };
     const THEMES = {
-      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS,
+                  display_stopwatch_color: "255,110,10" },  // a cool room tints the clock blue: blue stopwatch looked the same
       ocean:    { name: "Ocean (blue)", display_default_color: "0,25,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS,
                   display_stopwatch_color: "255,110,10" },  // blue stopwatch looked like the clock
       sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS,
                   display_negative_color: "150,0,255" },  // red overtime looked like the clock
-      lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS },
+      lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS,
+                  display_stopwatch_color: "255,110,10" },  // a cool room tints the clock blue: blue stopwatch looked the same
       orange:   { name: "Orange", display_default_color: "170,48,0", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
       candle:   { name: "Candle (warm yellow)", display_default_color: "255,150,10", display_night_color: "255,25,0", wake_color: "255,110,10", ...TIMER_COLORS },
       white:    { name: "White", display_default_color: "255,220,200", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
@@ -914,6 +917,44 @@
     themeSelect.closest("details").addEventListener("toggle", e => { if (!e.target.open) endPreview(); });
     window.addEventListener("beforeunload", () => { if (previewTimer && writer) send({ command: "test_display" }); });
 
+    // Brightness: moving a slider or changing a level shows it on the clock at once (preview_settings,
+    // not saved). Ends like the color preview: Save, closing Brightness, disconnect or 2 minutes.
+    const BRIGHTNESS_IDS = ["auto_brightness", "brightness_offset", "min_brightness",
+                            "bright_brightness", "normal_brightness", "dark_brightness", "off_brightness"];
+    let brightPreviewTimer = null, brightSendTimer = null;
+    function previewBrightness() {
+      if (!writer || !lastSettings || !("brightness_offset" in lastSettings)) return;
+      clearTimeout(brightSendTimer);
+      brightSendTimer = setTimeout(() => {
+        const all = collectSettings(), obj = { command: "preview_settings" };
+        BRIGHTNESS_IDS.forEach(id => { if (id in all) obj[id] = all[id]; });
+        request(obj);
+      }, 120);
+      clearTimeout(brightPreviewTimer);
+      brightPreviewTimer = setTimeout(endBrightnessPreview, 120000);
+    }
+    async function endBrightnessPreview() {
+      clearTimeout(brightSendTimer);
+      clearTimeout(brightPreviewTimer);
+      if (!brightPreviewTimer) return;
+      brightPreviewTimer = null;
+      if (writer) await request({ command: "preview_settings", end: true });
+    }
+    BRIGHTNESS_IDS.forEach(id => {
+      const el = document.getElementById(id);
+      el.addEventListener("input", previewBrightness);
+      el.addEventListener("change", previewBrightness);
+    });
+    document.getElementById("auto_brightness").closest("details").addEventListener("toggle", e => {
+      if (!e.target.open) endBrightnessPreview();
+    });
+    document.getElementById("bright_brightness").closest("details").addEventListener("toggle", e => {
+      if (!e.target.open) endBrightnessPreview();
+    });
+    window.addEventListener("beforeunload", () => {
+      if (brightPreviewTimer && writer) send({ command: "preview_settings", end: true });
+    });
+
     function bindColorPicker(id) {
       const input = document.getElementById(id);
       if (!input) return;
@@ -963,6 +1004,7 @@
 
     async function closePort() {
       try { await endPreview(); } catch (e) {}
+      try { await endBrightnessPreview(); } catch (e) {}
       try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
       try { if (writer) writer.releaseLock(); } catch (e) {}
       try { if (port) await port.close(); } catch (e) {}
@@ -1356,6 +1398,7 @@
         return;
       }
       await endPreview();
+      await endBrightnessPreview();
       const settings = collectSettings();
       settings.command = "set_settings";
       waitForReply("set_settings", "Settings saved on the clock.");

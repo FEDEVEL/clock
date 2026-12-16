@@ -128,3 +128,22 @@ def test_bad_requests_are_refused_and_change_nothing(make_emu, data):
     assert not r["ok"] and r["error"]
     assert screen(emu) == "ClockScreen"
     assert_alive(emu)
+
+
+def test_preview_settings_changes_brightness_without_saving(make_emu):
+    emu = make_emu(settings=settings(auto_brightness=True))
+    emu.set_light(52000)  # a dim room: automatic brightness is low
+    emu.run(20)
+    before = emu.display.brightness
+    stored = emu.stored_settings()
+    r = cmd(emu, {"command": "preview_settings", "brightness_offset": 2})
+    assert r["ok"]
+    emu.run(1)    # at once, not smoothed
+    brighter = emu.display.brightness
+    assert brighter > before * 2.5
+    assert emu.stored_settings() == stored           # nothing saved
+    assert cmd(emu, {"command": "preview_settings", "end": True})["ok"]
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(before, rel=0.1)
+    r = cmd(emu, {"command": "preview_settings", "brightness_offset": 99})
+    assert not r["ok"]

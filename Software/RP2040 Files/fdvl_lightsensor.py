@@ -130,6 +130,13 @@ class LightSensor:
         value = min(max(value, 1), 65534)
         return self.pullup_kohm * value / (65535 - value)
 
+    def set_offset(self, offset) -> None:
+        """The "darker / brighter" setting. A change shows at once (no smoothing): it is
+        a choice made on the setup page while looking at the clock, not a change of room light."""
+        if self._auto_b is not None and offset != self.auto_offset:
+            self._auto_b *= 2 ** (offset - self.auto_offset)
+        self.auto_offset = offset
+
     def auto_brightness(self):
         """Smooth brightness (float) that follows the room light: quick when it gets brighter,
         slow when it gets darker, so a passing shadow does not make the display jump."""

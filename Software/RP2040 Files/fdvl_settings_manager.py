@@ -290,7 +290,7 @@ class SettingsManager:
         ls.pullup_kohm = s.hw_ldr_pullup_kohm or ls.detected_kohm or 10
         ls.update_thresholds(s.light_sensor_bright_threshold, s.light_sensor_dark_threshold)
         ls.auto = s.auto_brightness
-        ls.auto_offset = s.brightness_offset
+        ls.set_offset(s.brightness_offset)
         self.display.update_settings(s)
         self.rtc.update_settings(s.dst_mode)
         if self.chimes is not None:
@@ -413,6 +413,23 @@ class SettingsManager:
                     self.reply({"ok": True, "command": cmd, "restart": True})
                 else:
                     self.reply({"ok": True, "command": cmd})
+
+            elif cmd == "preview_settings":
+                # Try settings without saving them (the setup page while a slider moves):
+                # {"command": "preview_settings", "brightness_offset": 1} or {"command": "preview_settings", "end": true}
+                if data.get("end"):
+                    self.apply_settings()  # back to the saved settings
+                else:
+                    merged = self.loaded_settings.to_dict()
+                    merged.update(data)
+                    preview = Settings(merged)  # raises ValueError if anything is invalid
+                    saved = self.loaded_settings
+                    self.loaded_settings = preview
+                    try:
+                        self.apply_settings()
+                    finally:
+                        self.loaded_settings = saved
+                self.reply({"ok": True, "command": cmd})
 
             elif cmd in self.extra_commands:
                 reply = {"ok": True, "command": cmd}
