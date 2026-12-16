@@ -223,6 +223,41 @@
       margin-top: 0.2rem;
     }
 
+    /* Room temperature color: the day color from cold to warm, with the clock's room estimate */
+    .temp-bar-wrap {
+      position: relative;
+      margin: 0.8rem 0 0.3rem;
+    }
+
+    .temp-bar {
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+
+    .temp-marker {
+      position: absolute;
+      top: -5px;
+      width: 4px;
+      height: 32px;
+      margin-left: -2px;
+      background: #000;
+      border-radius: 2px;
+      border: 1px solid #fff;
+    }
+
+    .temp-bar-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      color: #555;
+    }
+
+    .temp-bar-labels #tempNow {
+      font-weight: 600;
+      color: #000;
+    }
+
     .subhead {
       font-size: 1rem;
       font-weight: 600;
@@ -490,6 +525,11 @@
           <label for="temp_color_span">Full change at (± °C)<span class="hint" data-text="How many degrees colder or warmer the room must be for the strongest color change. Smaller = a stronger effect."></span></label>
           <input type="number" step="0.5" id="temp_color_span">
         </div>
+        <div class="temp-bar-wrap">
+          <div class="temp-bar" id="tempBar"></div>
+          <div class="temp-marker hidden" id="tempMarker"></div>
+        </div>
+        <div class="temp-bar-labels"><span id="tempLow"></span><span id="tempNow"></span><span id="tempHigh"></span></div>
       </details>
 
 
@@ -989,7 +1029,47 @@
       const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
       text.sounds = beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off";
       text.tempcolor = on("temp_color_enabled") ? "On" : "Off";
+      if (clockRoomTemp !== null) text.tempcolor += ", room " + clockRoomTemp.toFixed(1) + " \u00b0C";
       document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
+      drawTempBar();
+    }
+
+    // Same as fdvl_roomtemp.tint() in the firmware: the day color's hue moves towards blue when the room
+    // is colder than "normal", towards orange-red when warmer, fully at the "full change" distance.
+    function tintLed(rgb, roomC, neutralC, spanC) {
+      const t = Math.max(-1, Math.min(1, (roomC - neutralC) / spanC));
+      const [r, g, b] = rgb;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+      if (d === 0 || t === 0) return rgb;
+      let h = mx === r ? ((60 * (g - b) / d) % 360 + 360) % 360 : mx === g ? 60 * (b - r) / d + 120 : 60 * (r - g) / d + 240;
+      const sat = d / mx;
+      const target = t > 0 ? 15 : 220;
+      const diff = ((target - h + 180) % 360 + 360) % 360 - 180;
+      h = (((h + diff * Math.abs(t) * 0.6) % 360) + 360) % 360 / 60;
+      const i = Math.floor(h), f = h - i;
+      const p = mx * (1 - sat), q = mx * (1 - sat * f), u = mx * (1 - sat * (1 - f));
+      return [[mx, u, p], [q, mx, p], [p, mx, u], [p, q, mx], [u, p, mx], [mx, p, q]][i % 6].map(x => Math.round(x));
+    }
+
+    function drawTempBar() {
+      const neutral = parseFloat(document.getElementById("temp_color_neutral").value);
+      const span = parseFloat(document.getElementById("temp_color_span").value);
+      const bar = document.getElementById("tempBar"), marker = document.getElementById("tempMarker");
+      if (isNaN(neutral) || isNaN(span) || span <= 0) { bar.style.background = ""; return; }
+      const day = colorFieldValue(document.getElementById("display_default_color")).split(",").map(Number);
+      const low = neutral - span * 1.25, high = neutral + span * 1.25;
+      const stops = [];
+      for (let i = 0; i <= 20; i++) {
+        const c = low + (high - low) * i / 20;
+        stops.push(rgbStringToHex(tintLed(day, c, neutral, span).join(",")) + " " + (i * 5) + "%");
+      }
+      bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
+      document.getElementById("tempLow").textContent = low.toFixed(1) + " \u00b0C";
+      document.getElementById("tempHigh").textContent = high.toFixed(1) + " \u00b0C";
+      const now = clockRoomTemp;
+      marker.classList.toggle("hidden", now === null);
+      document.getElementById("tempNow").textContent = now === null ? "" : "now " + now.toFixed(1) + " \u00b0C";
+      if (now !== null) marker.style.left = (100 * Math.max(0, Math.min(1, (now - low) / (high - low)))) + "%";
     }
     document.getElementById("settingsForm").addEventListener("input", updateSummaries);
     document.getElementById("settingsForm").addEventListener("change", updateSummaries);
@@ -1233,8 +1313,10 @@
     // The clock's own time, shown in the Time section's title. Read every 10 s, counted on in between.
     var clockTime = null;   // { secs: seconds of the day on the clock, at: Date.now() when read }
     var clockTimer = null;  // var: changeConnectedState() may run before this line
+    var clockRoomTemp = null;  // the clock's room temperature estimate (°C), from the same status
     async function readClockTime() {
       const r = await getStatus();
+      clockRoomTemp = r && r.ok && typeof r.room_temp === "number" ? r.room_temp : null;
       const m = r && r.ok && /(\d\d):(\d\d):(\d\d)$/.exec(r.time || "");
       clockTime = m ? { secs: (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]), at: Date.now() } : null;
       updateSummaries();
