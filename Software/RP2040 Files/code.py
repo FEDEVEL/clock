@@ -277,6 +277,7 @@ def main():
             display.set_room_temp(est if now >= SETTLE_MS else None)  # color only once settled
 
     def loop_once():
+        events.update()  # writes the boot event once the start-up is over
         settings_manager.update()
         if settings_manager.restart_requested:
             # the developer option changed: boot.py sets up the USB ports again
@@ -344,7 +345,7 @@ except KeyboardInterrupt:
     # Ctrl-C on the console (a person, or a tool about to copy files): the program stops and the
     # REPL starts. Stop the watchdog too, or it resets the board ~8 s later, maybe during a file write.
     try:
-        microcontroller.watchdog.deinit()
+        microcontroller.watchdog.mode = None   # CircuitPython 10: stops it (deinit() is gone)
     except Exception:
         pass
     raise

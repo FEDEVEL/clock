@@ -217,6 +217,10 @@ class Emulator:
 
     # ================================================================ firmware thread
     def _start_firmware(self):
+        # Fresh hand-over signals: a stopped thread releases _ctl_sem once more on its way out,
+        # which made the next run() return without advancing time after a power cycle.
+        self._fw_sem = threading.Semaphore(0)
+        self._ctl_sem = threading.Semaphore(0)
         self._stopping = False
         self._exit = None
         self._alive = True

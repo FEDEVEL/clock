@@ -10,12 +10,19 @@ import time
 
 
 class EventLog:
+    # The boot event is written only after this many seconds of running. A power dip in the first
+    # seconds (wobbly plug) could otherwise cut a store rewrite short and lose the settings
+    # (seen 2026-12-16: 27 quick restarts with dips, the settings went back to the defaults once).
+    BOOT_WRITE_AFTER_S = 10
+
     def __init__(self, rtc, store):
         self.rtc = rtc
         self.store = store
         self.saved = True  # False if the last write failed
+        self.pending = []  # events kept in RAM until it is safe to write them
 
-    def add(self, kind, **data):
+    def add(self, kind, hold=False, **data):
+        """hold: keep it in RAM until update() finds the start-up over (for the boot event)."""
         t = self.rtc.get_adjusted_time()
         entry = {"t": None if t is None else "{:04d}-{:02d}-{:02d} {:02d}:{:02d}:{:02d}".format(
                      t.year, t.mon, t.mday, t.hour, t.min, t.sec),
@@ -23,6 +30,19 @@ class EventLog:
         entry.update(data)
         line = json.dumps(entry)
         print("event:", line)
+        if hold:
+            self.pending.append(line)
+            return
+        self._write(line)
+
+    def update(self):
+        """Call regularly: writes the held events once the clock has run long enough."""
+        if self.pending and time.monotonic() >= self.BOOT_WRITE_AFTER_S:
+            lines, self.pending = self.pending, []
+            for line in lines:
+                self._write(line)
+
+    def _write(self, line):
         try:
             self.store.add_event(line)
             self.saved = True
@@ -32,7 +52,7 @@ class EventLog:
 
     def events(self):
         out = []
-        for line in self.store.events:
+        for line in self.store.events + self.pending:
             try:
                 out.append(json.loads(line))
             except ValueError:
@@ -40,6 +60,7 @@ class EventLog:
         return out
 
     def clear(self):
+        self.pending = []
         try:
             self.store.clear_events()
         except Exception as e:
@@ -85,4 +106,4 @@ def log_boot(log, rtc, microcontroller, supervisor):
     else:
         guess = "restart"
     data["guess"] = guess
-    log.add("boot", **data)
+    log.add("boot", hold=True, **data)

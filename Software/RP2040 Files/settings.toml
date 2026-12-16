@@ -1,0 +1,6 @@
+# CircuitPython settings (read at start-up)
+# No wait for a second reset press at power-on (default 1 s). A short power dip in that window
+# (wobbly USB plug) was taken as a double reset and left the clock dark in safe mode.
+# Needs CircuitPython 10.3.0 or newer. Safe mode for repairs: hold the BOTTOM button at power-on
+# (boot.py turns on the USB drive and console) instead.
+CIRCUITPY_SAFE_MODE_DELAY = 0

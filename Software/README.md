@@ -1,12 +1,12 @@
 # What is here
-- Circuitpython (file adafruit-circuitpython-raspberry_pi_pico-en_US-9.2.7.uf2)
+- Circuitpython (file adafruit-circuitpython-raspberry_pi_pico-en_US-10.3.2.uf2)
 - Clock firmware source files (inside of RP2040 Files)
 - Clock configuration website (RP2040 Files/clock_setup.html)
 - Emulator and automated tests (emulator/, tests/): run the firmware on a computer, see emulator/README.md
 
 # To flash the firmware
 ## Flash this first - Circuitpython
-Connect the board to USB and quickly press Reset button twice. The board will appear as RPI-RP2 storage. Copy adafruit-circuitpython-raspberry_pi_pico-en_US-9.2.7.uf2 file there. You need to do this only once.
+Connect the board to USB and quickly press Reset button twice. The board will appear as RPI-RP2 storage. Copy adafruit-circuitpython-raspberry_pi_pico-en_US-10.3.2.uf2 file there. You need to do this only once. The firmware needs CircuitPython 10.3.0 or newer (settings.toml switches off the start-up wait that made a short power dip leave the clock dark).
 
 ## Updating the clock firmware
 Before this, you need to have Circuitpython running on the clock board already (see the previous step). To update the clock software, folow these steps:

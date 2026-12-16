@@ -86,17 +86,12 @@ def make_modules(emu):
             if self._timeout is None:
                 raise ValueError("timeout must be set first")
             self._mode = value
-            if value is not None:
-                emu.watchdog_deadline = emu.t + self._timeout
+            # CircuitPython 10: mode = None stops the watchdog (deinit() is gone)
+            emu.watchdog_deadline = None if value is None else emu.t + self._timeout
 
         def feed(self):
-            if self._mode is None:
-                raise ValueError("WatchDogTimer is not currently running")
-            emu.watchdog_deadline = emu.t + self._timeout
-
-        def deinit(self):
-            self._mode = None
-            emu.watchdog_deadline = None
+            if self._mode is not None:  # CircuitPython 10: feeding a stopped watchdog does nothing
+                emu.watchdog_deadline = emu.t + self._timeout
 
     def mc_reset():
         emu.request_reset("microcontroller.reset()")
@@ -625,7 +620,7 @@ def make_modules(emu):
 
     os_mod = _module("os", listdir=listdir, remove=remove, rename=rename, stat=stat, sync=lambda: None,
                      getenv=lambda k, d=None: d, sep="/",
-                     uname=lambda: ("rp2040", "rp2040", "9.2.7", "9.2.7 emulated", "Raspberry Pi Pico with rp2040"))
+                     uname=lambda: ("rp2040", "rp2040", "10.3.2", "10.3.2 emulated", "Raspberry Pi Pico with rp2040"))
 
     import gc as host_gc
     # CircuitPython's gc also reports the heap; the RP2040 has about 190 kB for Python

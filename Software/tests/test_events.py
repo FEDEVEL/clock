@@ -20,7 +20,7 @@ def command(emu, data, run=0.5):
 
 def test_first_power_on_is_logged(make_emu):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings())
-    emu.run(1)
+    emu.run(11)  # the boot event is stored 10 s after the start
     ev = events(emu)
     assert len(ev) == 1
     e = ev[0]
@@ -35,7 +35,7 @@ def test_heartbeat_tells_a_quick_power_dip_from_an_unplug(make_emu):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings())
     emu.run(12)  # heartbeats at every 5th tick
     emu.power_cycle(off_seconds=0.5)  # supply dropped for a moment
-    emu.run(1)
+    emu.run(11)
     e = events(emu)[-1]
     assert e["reset"] == "POWER_ON" and e["pfail"] is True
     assert 0 <= e["gap_s"] <= 7
@@ -43,7 +43,7 @@ def test_heartbeat_tells_a_quick_power_dip_from_an_unplug(make_emu):
     assert e["last_ma"] > 0
     emu.run(12)
     emu.power_cycle(off_seconds=3600)  # unplugged for an hour
-    emu.run(1)
+    emu.run(11)
     e = events(emu)[-1]
     assert e["gap_s"] > 3500 and e["guess"] == "power on"
     assert_alive(emu)
@@ -54,7 +54,7 @@ def test_unplug_reported_as_reset_pin_is_still_power_on(make_emu):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings())
     emu.run(12)
     emu.power_cycle(off_seconds=9533, reset_reason="RESET_PIN")
-    emu.run(1)
+    emu.run(11)
     e = events(emu)[-1]
     assert e["reset"] == "RESET_PIN" and e["pfail"] is True
     assert e["gap_s"] > 9500 and e["guess"] == "power on"
@@ -70,7 +70,7 @@ def test_freeze_is_logged_after_the_watchdog_reset(make_emu):
             ticker.counter.count
     ticker.update = hang
     emu.run(12)
-    emu.run(1)
+    emu.run(11)
     e = events(emu)[-1]
     assert e["reset"] == "WATCHDOG" and e["guess"] == "freeze"
 
@@ -95,7 +95,7 @@ def test_time_correction_is_logged_with_the_difference(make_emu):
 
 def test_log_keeps_the_last_50(make_emu):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings())
-    emu.run(1)
+    emu.run(11)
     for i in range(55):
         emu.send(dict(settings(), command="set_settings"))
         emu.run(0.1)
@@ -122,6 +122,18 @@ def test_power_cut_soon_after_start_measures_the_gap_from_that_start(make_emu):
     emu.power_cycle(off_seconds=1)
     emu.run(2)            # cut again before the first 5-second heartbeat
     emu.power_cycle(off_seconds=1)
-    emu.run(1)
-    e = events(emu)[-1]
+    emu.run(11)
+    e = events(emu)[-1]   # (the boot event of the start that was cut after 2 s is not stored)
     assert 0 <= e["gap_s"] <= 5 and e["guess"] == "power dip while running"
+
+
+def test_boot_event_is_written_only_after_the_start_up(make_emu):
+    # A power dip in the first seconds must not hit a store write (it could lose the settings)
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0))
+    emu.run(5)
+    assert not any(e["event"] == "boot" for e in emu.stored_events())
+    emu.send({"command": "get_events"})
+    emu.run(0.3)
+    assert any(e.get("event") == "boot" for r in emu.received_json() for e in r.get("events", []))  # shown already
+    emu.run(10)
+    assert any(e["event"] == "boot" for e in emu.stored_events())

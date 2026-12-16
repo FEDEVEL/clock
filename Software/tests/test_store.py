@@ -265,7 +265,7 @@ def test_firmware_never_writes_the_file_system(make_emu):
     emu.send({"command": "clear_events"})
     emu.run(0.5)
     emu.power_cycle(1.0, "RESET_PIN")
-    emu.run(2)
+    emu.run(11)  # the boot event is stored 10 s after the start
     assert_alive(emu)
     assert fs_snapshot(emu) == files_before
     assert bytes(emu.nvm) != nvm_after_boot
