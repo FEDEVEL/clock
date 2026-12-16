@@ -75,7 +75,7 @@ def hsv_to_rgb(h, s, v):
     return int(r + 0.5), int(g + 0.5), int(b + 0.5)
 
 
-def tint(rgb, room_c, neutral_c=21.0, span_c=4.0):
+def tint(rgb, room_c, neutral_c=22.0, span_c=2.0):
     """The day color moved towards blue when the room is colder than neutral_c and towards
     orange-red when warmer; fully at span_c degrees away. Brightness and saturation stay."""
     if room_c is None:

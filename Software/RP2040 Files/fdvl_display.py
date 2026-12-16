@@ -142,8 +142,8 @@ class Display:
         self.BEDTIME_ENABLED = False
         self.BEDTIME_WINDOW_MINUTES = 60
         self.TEMP_COLOR = False      # day color a little colder / warmer with the room temperature
-        self.TEMP_NEUTRAL_C = 21.0
-        self.TEMP_SPAN_C = 4.0
+        self.TEMP_NEUTRAL_C = 22.0
+        self.TEMP_SPAN_C = 2.0
         self.room_estimate = None    # latest room temperature estimate (status), even while settling
         self.room_c = None           # estimated room temperature (fdvl_roomtemp), None = not known yet
         self.day_color = self.DEFAULT_COLOR  # DEFAULT_COLOR, tinted if TEMP_COLOR

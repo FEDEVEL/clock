@@ -119,8 +119,8 @@ class Settings:
         # Day color a little colder (bluer) / warmer (redder) with the estimated room temperature
         # (fdvl_roomtemp): neutral at temp_color_neutral, fully tinted temp_color_span degrees away
         self.temp_color_enabled = _flag(json, "temp_color_enabled", False)
-        self.temp_color_neutral = _number(json, "temp_color_neutral", 21, 10, 30)
-        self.temp_color_span = _number(json, "temp_color_span", 4, 1, 10)
+        self.temp_color_neutral = _number(json, "temp_color_neutral", 22, 10, 30)
+        self.temp_color_span = _number(json, "temp_color_span", 2, 1, 10)
         # Quiet chimes (fdvl_chime): when the wake bar is full / when the bedtime bar starts; volume 1-10
         self.chime_wake = _flag(json, "chime_wake", False)
         self.chime_bedtime = _flag(json, "chime_bedtime", False)

@@ -43,8 +43,8 @@ def hue(m, rgb):
 @pytest.mark.parametrize("rgb", [(120, 0, 210), (50, 100, 25), (0, 50, 255), (255, 80, 25)])
 def test_tint_direction(rgb):
     m = rt()
-    assert m.tint(rgb, 21) == rgb
-    cold, warm = m.tint(rgb, 16), m.tint(rgb, 26)
+    assert m.tint(rgb, 21, 21, 4) == rgb
+    cold, warm = m.tint(rgb, 16, 21, 4), m.tint(rgb, 26, 21, 4)
     assert cold != rgb or hue(m, rgb) == pytest.approx(m.COLD_HUE, abs=5)
     # colder = closer to blue, warmer = closer to orange-red (on the color wheel)
     dist = lambda h, t: abs((t - h + 180) % 360 - 180)
@@ -55,14 +55,24 @@ def test_tint_direction(rgb):
 
 def test_tint_is_limited_and_grey_stays():
     m = rt()
-    assert m.tint((120, 0, 210), 40) == m.tint((120, 0, 210), 25)
-    assert m.tint((200, 200, 200), 15) == (200, 200, 200)
+    assert m.tint((120, 0, 210), 40, 21, 4) == m.tint((120, 0, 210), 25, 21, 4)
+    assert m.tint((200, 200, 200), 15, 21, 4) == (200, 200, 200)
     assert m.tint((120, 0, 210), None) == (120, 0, 210)
+
+
+def test_defaults_fit_a_real_room():
+    # A heated room moves about 1-2 °C a day (logs 2026-12-14..16: 23.0-24.9 °C): full change at ±2 °C
+    # around 22 °C, so a normal day's swing is visible.
+    m = rt()
+    rgb = (50, 100, 25)
+    assert m.tint(rgb, 22) == rgb
+    assert m.tint(rgb, 24) == m.tint(rgb, 30)            # full change 2 °C away
+    assert m.tint(rgb, 23) not in (rgb, m.tint(rgb, 24))  # half-way at 1 °C
 
 
 def test_violet_examples():
     m = rt()
-    cold, warm = m.tint((120, 0, 210), 17), m.tint((120, 0, 210), 25)
+    cold, warm = m.tint((120, 0, 210), 17, 21, 4), m.tint((120, 0, 210), 25, 21, 4)
     assert cold[2] == 210 and cold[0] < 60      # bluer
     assert warm[0] == 210 and warm[2] < 120     # pinker
 
