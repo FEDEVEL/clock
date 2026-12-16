@@ -41,6 +41,8 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           case "$TAG" in fw-*) ;; *) TAG=$(git describe --tags --match 'fw-*' --abbrev=0) ;; esac
           VERSION="${TAG#fw-}"
+          # actions/checkout leaves the tag without its message: fetch the annotated tag itself
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           NOTES=()
           while IFS= read -r line; do
             [ -n "$line" ] && NOTES+=(--notes "$line")
