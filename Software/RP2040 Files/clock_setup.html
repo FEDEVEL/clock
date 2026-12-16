@@ -214,6 +214,15 @@
       margin-left: 0;
     }
 
+    /* the current value in the title of a closed section, e.g. "Night time   22:00 - 05:00" */
+    .summary-value {
+      float: right;
+      font-size: 1rem;
+      font-weight: 400;
+      color: #555;
+      margin-top: 0.2rem;
+    }
+
     .subhead {
       font-size: 1rem;
       font-weight: 600;
@@ -374,7 +383,7 @@
       </details>
 
       <details>
-        <summary>Night time</summary>
+        <summary>Night time <span class="summary-value" id="nightSummary"></span></summary>
         <p class="note">From the start to the end time the clock shows the night color (see Colors).</p>
 
         <div class="setting-row">
@@ -956,7 +965,17 @@
       document.getElementById("wake_time").disabled = !known("wake_hour");
       COLOR_IDS.forEach(bindColorPicker);
       themeSelect.value = currentTheme();
+      updateNightSummary();
     }
+
+    const NIGHT_IDS = ["night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end"];
+    function updateNightSummary() {
+      const [hs, ms, he, me] = NIGHT_IDS.map(id => parseInt(document.getElementById(id).value));
+      const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+      document.getElementById("nightSummary").textContent =
+        [hs, ms, he, me].some(isNaN) ? "" : hhmm(hs, ms) + " – " + hhmm(he, me);
+    }
+    NIGHT_IDS.forEach(id => document.getElementById(id).addEventListener("input", updateNightSummary));
 
     // The clock stores LED values. An LED's light is linear in its value (80 of 255 = 31 % of the light),
     // a screen color is not (sRGB gamma ~2.2: 80 looks much darker). The page shows and takes screen colors
