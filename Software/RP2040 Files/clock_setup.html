@@ -397,6 +397,7 @@
             <option value="custom">Custom</option>
           </select>
         </div>
+        <p class="note hidden" id="previewNote">The clock shows this day color now, to try it. Save Settings keeps it; otherwise the clock goes back to the saved color when you close Colors or after 2 minutes.</p>
         <div class="color-row">
           <label>Day color<span class="hint" data-text="The color of the time during the day."></span></label>
           <label class="color-picker">
@@ -757,10 +758,36 @@
         input.dispatchEvent(new Event("input"));  // updates the swatch
       }
       updateSummaries();  // title and the room temperature bar follow the new colors
+      previewDayColor();
     });
     COLOR_IDS.forEach(id => document.getElementById(id).addEventListener("input", () => {
       themeSelect.value = currentTheme();
     }));
+    document.getElementById("display_default_color").addEventListener("input", previewDayColor);
+
+    // Try a color on the clock: picking a theme or a day color shows it on the clock straight away
+    // (test_display, not saved). It ends on Save, when Colors closes, on disconnect, or after 2 minutes.
+    let previewTimer = null, previewSendTimer = null;
+    function previewDayColor() {
+      if (!writer) return;
+      clearTimeout(previewSendTimer);
+      previewSendTimer = setTimeout(() => {   // a color picker sends many inputs: only the last one
+        request({ command: "test_display", color: colorFieldValue(document.getElementById("display_default_color")) });
+      }, 150);
+      document.getElementById("previewNote").classList.remove("hidden");
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(endPreview, 120000);
+    }
+    async function endPreview() {
+      clearTimeout(previewSendTimer);
+      clearTimeout(previewTimer);
+      if (!previewTimer) return;
+      previewTimer = null;
+      document.getElementById("previewNote").classList.add("hidden");
+      if (writer) await request({ command: "test_display" });
+    }
+    themeSelect.closest("details").addEventListener("toggle", e => { if (!e.target.open) endPreview(); });
+    window.addEventListener("beforeunload", () => { if (previewTimer && writer) send({ command: "test_display" }); });
 
     function bindColorPicker(id) {
       const input = document.getElementById(id);
@@ -810,6 +837,7 @@
     }
 
     async function closePort() {
+      try { await endPreview(); } catch (e) {}
       try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
       try { if (writer) writer.releaseLock(); } catch (e) {}
       try { if (port) await port.close(); } catch (e) {}
@@ -1154,6 +1182,7 @@
         alert("Please connect first.");
         return;
       }
+      await endPreview();
       const settings = collectSettings();
       settings.command = "set_settings";
       waitForReply("set_settings", "Settings saved on the clock.");
