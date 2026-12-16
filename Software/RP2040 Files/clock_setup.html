@@ -337,15 +337,6 @@
             <span class="swatch"></span>
           </label>
         </div>
-        <div class="setting-row">
-          <label for="chime_wake">Quiet beep at the wake-up time<span class="hint" data-text="A short, soft rising chime when the wake-up fill is complete. Only while the wake-up display is on, and only once a day."></span></label>
-          <button type="button" class="small-button" data-chime="wake">Play</button>
-          <input type="checkbox" id="chime_wake">
-        </div>
-        <div class="setting-row">
-          <label for="chime_volume">Beep volume (1 = softest, 10 = loudest)<span class="hint" data-text="For both quiet beeps. Use Play to try a volume before you save."></span></label>
-          <input type="number" id="chime_volume" min="1" max="10" step="1">
-        </div>
       </details>
 
       <details open>
@@ -359,11 +350,43 @@
           <label for="bedtime_window_minutes">Fill time before the night (minutes)</label>
           <input type="number" id="bedtime_window_minutes">
         </div>
+      </details>
+
+      <details open>
+        <summary>Sounds</summary>
         <div class="setting-row">
-          <label for="chime_bedtime">Quiet beep when the bedtime fill starts<span class="hint" data-text="A short, soft falling chime when the bedtime fill begins. Only while the bedtime display is on, and only once a day. The volume is set under Wake-up."></span></label>
+          <label for="chime_wake">Beep at the wake-up time<span class="hint" data-text="A short rising chime when the wake-up fill is complete. Only while the wake-up display is on, and only once a day."></span></label>
+          <button type="button" class="small-button" data-chime="wake">Play</button>
+          <input type="checkbox" id="chime_wake">
+        </div>
+        <div class="setting-row">
+          <label for="chime_bedtime">Beep when the bedtime fill starts<span class="hint" data-text="A short falling chime when the bedtime fill begins. Only while the bedtime display is on, and only once a day."></span></label>
           <button type="button" class="small-button" data-chime="bedtime">Play</button>
           <input type="checkbox" id="chime_bedtime">
         </div>
+        <div class="setting-row">
+          <label for="chime_volume">Beep volume (1 = softest, 10 = loudest)<span class="hint" data-text="For both beeps above. Play uses the number here, so you can try a volume before you save. The timer alarm always plays at full volume."></span></label>
+          <input type="number" id="chime_volume" min="1" max="10" step="1">
+        </div>
+        <details>
+          <summary>Timer alarm</summary>
+          <div class="setting-row">
+            <label for="buzzer_frequency">Pitch (Hz)<span class="hint" data-text="The buzzer is loudest at about 2300 Hz."></span></label>
+            <input type="number" id="buzzer_frequency">
+          </div>
+          <div class="setting-row">
+            <label for="buzzer_beep_duration">Beep length (seconds)</label>
+            <input type="number" step="0.01" id="buzzer_beep_duration">
+          </div>
+          <div class="setting-row">
+            <label for="buzzer_stop_duration">Pause between beeps (seconds)</label>
+            <input type="number" step="0.01" id="buzzer_stop_duration">
+          </div>
+          <div class="setting-row">
+            <label for="buzzer_max_cycles">Number of beeps</label>
+            <input type="number" id="buzzer_max_cycles">
+          </div>
+        </details>
       </details>
 
       <details open>
@@ -435,29 +458,6 @@
       <details class="advanced" id="advanced">
         <summary>Advanced</summary>
 
-      <details>
-        <summary>Buzzer</summary>
-
-        <div class="setting-row">
-          <label>Buzzer Frequency</label>
-          <input type="number" id="buzzer_frequency">
-        </div>
-
-        <div class="setting-row">
-          <label>Beep Duration</label>
-          <input type="number" step="0.01" id="buzzer_beep_duration">
-        </div>
-
-        <div class="setting-row">
-          <label>Stop Duration</label>
-          <input type="number" step="0.01" id="buzzer_stop_duration">
-        </div>
-
-        <div class="setting-row">
-          <label>Max Cycles</label>
-          <input type="number" id="buzzer_max_cycles">
-        </div>
-      </details>
 
 
       <details>

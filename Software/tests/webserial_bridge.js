@@ -54,7 +54,7 @@ const FAKE_SERIAL = () => {
   await waitDialog();
 
   // 2) an invalid value (hour 30) must be reported by the clock
-  await page.evaluate(() => { document.querySelector('details:nth-of-type(4)').open = true; });
+  await page.evaluate(() => { document.getElementById('night_color_hours_start').closest('details').open = true; });
   await page.fill('#night_color_hours_start', '30');
   await page.click('#sendButton');
   await waitDialog();
