@@ -278,7 +278,13 @@
 <body>
   <div id="connectionModal" class="modal">
     <h1>Connect Device</h1>
+    <p class="note">Plug the clock into this computer with a USB cable, click <b>Connect to Board</b> and
+      pick <b>FDVL Clock</b> in the list.</p>
+    <p class="note">Clocks with older firmware are called <i>Pico</i> and show two ports: pick the second one
+      (the one ending in 3 on a Mac, usually the higher COM number on Windows). If you pick the wrong one,
+      this page tells you.</p>
     <button id="connectButton">Connect to Board</button>
+    <p class="note hidden" id="connectError"></p>
   </div>
 
   <div id="mainModal" class="modal hidden">
@@ -525,6 +531,10 @@
             <option value="1">EU</option>
           </select>
         </div>
+        <div class="setting-row">
+          <label for="developer_mode">Developer option: USB console<span class="hint" data-text="Adds the clock's console (CircuitPython REPL) as a second USB port, for working on the firmware. Off: the clock shows only one port, so there is nothing to mix up. The clock restarts when you save a change here. Holding the bottom button while plugging the clock in turns the console (and the USB drive) on once, whatever this says."></span></label>
+          <input type="checkbox" id="developer_mode">
+        </div>
       </details>
 
       <details>
@@ -625,23 +635,53 @@
     document.getElementById("downloadButton").addEventListener("click", downloadDiagnostics);
     document.getElementById("logging_enabled").addEventListener("change", updateLogging);
 
-    async function connectSerial() {
-      try {
-        port = await navigator.serial.requestPort();
-        await port.open({ baudRate: 115200 });
+    function showConnectError(text) {
+      const el = document.getElementById("connectError");
+      el.textContent = text;
+      el.classList.toggle("hidden", !text);
+    }
 
+    async function closePort() {
+      try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) {}
+      try { if (writer) writer.releaseLock(); } catch (e) {}
+      try { if (port) await port.close(); } catch (e) {}
+      reader = writer = null;
+    }
+
+    async function connectSerial() {
+      showConnectError("");
+      try {
+        // only CircuitPython boards (the clock) are listed
+        port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239A }] });
+      } catch (err) {
+        return;  // the user closed the list
+      }
+      try {
+        await port.open({ baudRate: 115200 });
         writer = port.writable.getWriter();
         reader = port.readable.getReader();
-
-        console.log("Connected to board.");
-        changeConnectedState(true);
-        readLoop();
-        await send({ command: "get_settings" });
-        await send({ command: "get_info" });
       } catch (err) {
         console.error("Connection failed:", err);
-        alert("Could not connect to board.");
+        showConnectError("Could not open this port. Is another page or program using the clock? Close it and try again.");
+        return;
       }
+      lastSettings = null;
+      readLoop();
+      // The clock's own port answers at once. The other one is the clock's console (developer
+      // option on, or an older clock): it never answers.
+      await send({ command: "get_settings" });
+      for (let i = 0; i < 30 && !lastSettings; i++) {
+        await new Promise(r => setTimeout(r, 100));
+      }
+      if (!lastSettings) {
+        await closePort();
+        showConnectError("This is the clock's console port, not its settings port. Click Connect to Board " +
+                         "again and pick the other port of the clock.");
+        return;
+      }
+      console.log("Connected to board.");
+      changeConnectedState(true);
+      await send({ command: "get_info" });
     }
 
     async function send(obj) {
@@ -712,6 +752,15 @@
       if (pending) {
         clearTimeout(pending.timer);
         pendingReply = null;
+      }
+      if (data.ok && data.restart) {
+        // the developer option changed: the clock restarts with its new USB ports
+        closePort().then(() => {
+          changeConnectedState(false);
+          showConnectError("Settings saved. The clock restarts to change its USB ports: " +
+                           "click Connect to Board again in a few seconds.");
+        });
+        return;
       }
       if (!data.ok) {
         alert("The clock reported a problem: " + (data.error || "unknown error"));
@@ -788,7 +837,7 @@
                         "current_limit_pc_ma", "current_limit_charger_ma", "keep_color_when_dim",
                         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled",
                         "bedtime_enabled", "bedtime_window_minutes", "auto_brightness", "brightness_offset",
-                        "temp_color_enabled", "temp_color_neutral", "temp_color_span"]) {
+                        "temp_color_enabled", "temp_color_neutral", "temp_color_span", "developer_mode"]) {
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
@@ -820,7 +869,7 @@
         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "bedtime_window_minutes",
         "brightness_offset", "temp_color_neutral", "temp_color_span"
       ];
-      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled"];
+      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled", "developer_mode"];
       const settings = {};
       const known = id => !lastSettings || id in lastSettings;  // send only what the firmware knows
 

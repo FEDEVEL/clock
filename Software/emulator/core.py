@@ -312,6 +312,7 @@ class Emulator:
         self.phase = "code"
         usb = self.fake["usb_cdc"]
         usb.data = usb.Serial() if usb._state["data"] else None
+        usb.console = usb.Serial() if usb._state["console"] else None
         self.code_globals = {}
         self._exec_file(self.firmware_dir / "code.py", self.code_globals)
 

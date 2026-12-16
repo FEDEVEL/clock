@@ -127,6 +127,9 @@ class Settings:
         self.logging_enabled = _flag(json, "logging_enabled", False)
         # Light sensor pull-up fitted on this board: 0 = detect it at start-up (10 or 100 kOhm)
         self.hw_ldr_pullup_kohm = _number(json, "hw_ldr_pullup_kohm", 0, 0, 1000, True)
+        # Developer option: the USB serial console (REPL) as a second port. Off: only the clock's
+        # own port shows, so the setup page has one port to pick. Read by boot.py; a change restarts the clock.
+        self.developer_mode = _flag(json, "developer_mode", False)
 
     def to_dict(self):
         return {
@@ -181,6 +184,7 @@ class Settings:
             "auto_time_sync": self.auto_time_sync,
             "logging_enabled": self.logging_enabled,
             "hw_ldr_pullup_kohm": self.hw_ldr_pullup_kohm,
+            "developer_mode": self.developer_mode,
         }
 
     def to_json(self):
@@ -214,6 +218,7 @@ class SettingsManager:
         self.loaded_settings = Settings({})
         self.defaults = self.loaded_settings.to_dict()
         self.extra_commands = {}  # name -> function(data dict) returning a dict for the reply
+        self.restart_requested = False  # set when a setting needs a restart (code.py restarts the clock)
 
     def add_command(self, name: str, handler):
         self.extra_commands[name] = handler
@@ -372,6 +377,8 @@ class SettingsManager:
                 merged = self.loaded_settings.to_dict()
                 merged.update(data)
                 new_settings = Settings(merged)  # raises ValueError if anything is invalid
+                # the USB ports are set up by boot.py, so this one needs a restart
+                restart = new_settings.developer_mode != self.loaded_settings.developer_mode
                 self.loaded_settings = new_settings
                 self.apply_settings()
                 try:
@@ -381,7 +388,11 @@ class SettingsManager:
                 print("Settings updated and saved.")
                 if self.events is not None:
                     self.events.add("settings")
-                self.reply({"ok": True, "command": cmd})
+                if restart:
+                    self.restart_requested = True
+                    self.reply({"ok": True, "command": cmd, "restart": True})
+                else:
+                    self.reply({"ok": True, "command": cmd})
 
             elif cmd in self.extra_commands:
                 reply = {"ok": True, "command": cmd}

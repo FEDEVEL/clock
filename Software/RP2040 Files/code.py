@@ -125,6 +125,13 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
         buzzer.test_tone(int(f), float(duty), float(sec))
         return {"frequency": int(f), "duty": duty, "seconds": sec}
 
+    def usb_console_on():
+        try:
+            import usb_cdc
+            return usb_cdc.console is not None
+        except ImportError:
+            return None
+
     def get_info(data):
         uid = microcontroller.cpu.uid
         s = settings_manager.loaded_settings
@@ -137,6 +144,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             "usb_connected": None if supervisor is None else supervisor.runtime.usb_connected,
             "current_limit_ma": display.current_limit_ma(),  # whole clock
             "store": None if settings_manager.store is None else settings_manager.store.info(),
+            "usb_console": usb_console_on(),  # the REPL port is there (developer option or button at start-up)
         }
 
     def get_events(data):
@@ -255,6 +263,11 @@ def main():
 
     def loop_once():
         settings_manager.update()
+        if settings_manager.restart_requested:
+            # the developer option changed: boot.py sets up the USB ports again
+            print("USB setup changed, restarting")
+            time.sleep(0.5)  # let the reply reach the computer first
+            microcontroller.reset()
 
         # Read the RTC right when its 1 Hz edge arrives (= the moment its seconds change), so the
         # display changes within one loop pass of the true second. The regular poll stays as a fallback.

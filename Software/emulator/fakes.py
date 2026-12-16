@@ -566,7 +566,15 @@ def make_modules(emu):
     def reload():
         emu.request_reset("supervisor.reload()")
 
+    usb_id = {}
+
+    def set_usb_identification(manufacturer=None, product=None, vid=None, pid=None):
+        if emu.phase != "boot":
+            raise RuntimeError("Cannot change USB devices now")
+        usb_id.update(manufacturer=manufacturer, product=product)
+
     supervisor = _module("supervisor", ticks_ms=ticks_ms, reload=reload,
+                         set_usb_identification=set_usb_identification, _usb_id=usb_id,
                          runtime=types.SimpleNamespace(serial_connected=True, usb_connected=True,
                                                         run_reason="supervisor.RunReason.STARTUP"))
 
