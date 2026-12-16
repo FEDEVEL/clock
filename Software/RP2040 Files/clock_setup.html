@@ -680,6 +680,7 @@
       <details>
         <summary>Logging and clock info</summary>
         <div class="setting-row"><label>Clock ID</label><span id="clockId" style="margin-left:auto">?</span></div>
+        <div class="setting-row"><label>Firmware version</label><span id="fwVersion" style="margin-left:auto">?</span></div>
         <div class="setting-row">
           <label for="hw_ldr_pullup_kohm">Light sensor pull-up resistor (k&Omega;, 0 = detect)<span class="hint" data-text="0: the clock finds out at start-up whether 10 or 100 k&Omega; is fitted. The light thresholds are adjusted to it, so all boards switch at the same light level."></span></label>
           <input type="number" id="hw_ldr_pullup_kohm" min="0" max="1000"> <span id="pullupDetected"></span>
@@ -1019,6 +1020,7 @@
       if (data.ok) {
         clockInfo = data;
         document.getElementById("clockId").textContent = data.id;
+        document.getElementById("fwVersion").textContent = firmwareText(data);
         const hw = data.hw || {};
         if ("ldr_pullup_detected_kohm" in hw) {
           document.getElementById("pullupDetected").textContent =
@@ -1027,8 +1029,19 @@
         }
       } else {
         document.getElementById("clockId").textContent = "(old firmware)";
+        document.getElementById("fwVersion").textContent = "older than 2026-12 (no version)";
       }
     };
+
+    // "2027.01.05 (new, being tried)", "dev (files copied by hand)", "… - update 2027.01.06 did not start"
+    function firmwareText(info) {
+      if (!info.version) return "older than 2026-12 (no version)";
+      const fw = info.firmware || {};
+      let text = info.version === "dev" ? "dev (files copied by hand)" : info.version;
+      if (fw.trial) text += " (new, being tried)";
+      if (fw.failed) text += " \u2013 update " + fw.failed + " did not start, the clock went back to this one";
+      return text;
+    }
 
     function updateFormWithSettings(settings) {
       for (const key in settings) {

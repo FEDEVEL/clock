@@ -597,8 +597,28 @@ def make_modules(emu):
 
     # ------------------------------------------------------------ os (minimal, backed by the virtual flash)
     def listdir(path="/"):
-        prefix = path.rstrip("/") + "/"
-        return sorted({p[len(prefix):].split("/")[0] for p in hw.fs if p.startswith(prefix)})
+        path = emu.fs_path(path).rstrip("/")
+        if path and path not in hw.dirs:
+            raise OSError(2, "No such file/directory")
+        prefix = path + "/"
+        names = {p[len(prefix):].split("/")[0] for p in hw.fs if p.startswith(prefix)}
+        names |= {d[len(prefix):].split("/")[0] for d in hw.dirs if d.startswith(prefix)}
+        return sorted(names)
+
+    def mkdir(path):
+        path = emu.fs_path(path).rstrip("/")
+        emu.fs_check_writable()
+        if path in hw.dirs or path in hw.fs:
+            raise OSError(17, "File exists")
+        hw.dirs.add(path)
+
+    def statvfs(path="/"):
+        # the Pico's CIRCUITPY drive: about 1 MB in 512-byte blocks
+        used = sum(len(v) for v in hw.fs.values()) + sum(
+            p.stat().st_size for p in emu.firmware_dir.glob("*") if p.is_file())
+        blocks = 2000
+        free = max(0, blocks - (used + 511) // 512)
+        return (512, 512, blocks, free, free, 0, 0, 0, 0, 255)
 
     def remove(path):
         path = emu.fs_path(path)
@@ -618,7 +638,7 @@ def make_modules(emu):
             raise OSError(2, "No such file/directory")
         return (0x8000, 0, 0, 0, 0, 0, len(hw.fs[path]), 0, 0, 0)
 
-    os_mod = _module("os", listdir=listdir, remove=remove, rename=rename, stat=stat, sync=lambda: None,
+    os_mod = _module("os", listdir=listdir, mkdir=mkdir, statvfs=statvfs, remove=remove, rename=rename, stat=stat, sync=lambda: None,
                      getenv=lambda k, d=None: d, sep="/",
                      uname=lambda: ("rp2040", "rp2040", "10.3.2", "10.3.2 emulated", "Raspberry Pi Pico with rp2040"))
 
@@ -640,7 +660,28 @@ class VirtualFile(io.StringIO):
     """A text file on the virtual CIRCUITPY drive; written content is committed on close."""
 
     def __init__(self, emu, path, mode, initial=""):
+        if isinstance(initial, bytes):
+            initial = initial.decode("utf-8")
         super().__init__(initial if "w" not in mode else "")
+        self._emu = emu
+        self._path = path
+        self._mode = mode
+        if "a" in mode:
+            self.seek(0, io.SEEK_END)
+
+    def close(self):
+        if not self.closed and any(c in self._mode for c in "wa+"):
+            self._emu.hw.fs[self._path] = self.getvalue()
+        super().close()
+
+
+class VirtualBinaryFile(io.BytesIO):
+    """A binary file on the virtual CIRCUITPY drive; written content is committed on close."""
+
+    def __init__(self, emu, path, mode, initial=b""):
+        if isinstance(initial, str):
+            initial = initial.encode("utf-8")
+        super().__init__(initial if "w" not in mode else b"")
         self._emu = emu
         self._path = path
         self._mode = mode

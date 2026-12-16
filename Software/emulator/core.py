@@ -289,6 +289,7 @@ class Emulator:
     def _setup_runtime(self):
         self.modules = {}
         self.fake = fakes.make_modules(self)
+        self._new_sys()
         b = dict(vars(builtins))
         b["__import__"] = self._import
         b["print"] = self._print
@@ -313,6 +314,7 @@ class Emulator:
         # CircuitPython resets the pins (and forgets module objects) between boot.py and code.py
         self.fake["_release_all"]()
         self.modules = {}
+        self._new_sys()
         self.phase = "code"
         usb = self.fake["usb_cdc"]
         usb.data = usb.Serial() if usb._state["data"] else None
@@ -324,20 +326,41 @@ class Emulator:
         g.update({"__name__": "__main__", "__file__": "/" + path.name, "__builtins__": self._builtins})
         exec(compile(path.read_text(), str(path), "exec"), g)
 
+    def _new_sys(self):
+        """CircuitPython's sys: the import path and the loaded firmware modules (code.py changes both)."""
+        self.fake["sys"] = fakes._module("sys", path=["", "/", ".frozen", "/lib"], modules=self.modules)
+
+    def _find_source(self, name):
+        """(source text, file name) of a firmware module, searched along sys.path like CircuitPython.
+        The top level of the drive is the firmware folder; other folders (fw_a/ ...) are on the
+        virtual flash."""
+        for entry in self.fake["sys"].path:
+            if entry in ("", "/"):
+                path = self.firmware_dir / (name + ".py")
+                if path.exists():
+                    return path.read_text(), str(path), "/" + path.name
+            elif entry.startswith("/") and entry != "/lib":
+                p = entry.rstrip("/") + "/" + name + ".py"
+                if p in self.hw.fs:
+                    text = self.hw.fs[p]
+                    return (text.decode("utf-8") if isinstance(text, bytes) else text), p, p
+        return None
+
     def _import(self, name, globals=None, locals=None, fromlist=(), level=0):
         if name in self.fake and not name.startswith("_"):
             return self.fake[name]
         if name in self.modules:
             return self.modules[name]
-        path = self.firmware_dir / (name + ".py")
-        if level == 0 and path.exists():
+        found = self._find_source(name) if level == 0 else None
+        if found is not None:
             import types
+            text, filename, shown = found
             mod = types.ModuleType(name)
-            mod.__file__ = "/" + path.name
+            mod.__file__ = shown
             mod.__dict__["__builtins__"] = self._builtins
             self.modules[name] = mod
             try:
-                exec(compile(path.read_text(), str(path), "exec"), mod.__dict__)
+                exec(compile(text, filename, "exec"), mod.__dict__)
             except BaseException:
                 self.modules.pop(name, None)
                 raise
@@ -369,12 +392,16 @@ class Emulator:
 
     def _open(self, path, mode="r", *a, **kw):
         p = self.fs_path(path)
+        cls = fakes.VirtualBinaryFile if "b" in mode else fakes.VirtualFile
         if any(c in mode for c in "wa+"):
             self.fs_check_writable()
-            return fakes.VirtualFile(self, p, mode, self.hw.fs.get(p, ""))
+            folder = p.rsplit("/", 1)[0]
+            if folder and folder not in self.hw.dirs:
+                raise OSError(2, "No such file/directory: '{}'".format(path))
+            return cls(self, p, mode, self.hw.fs.get(p, b"" if "b" in mode else ""))
         if p not in self.hw.fs:
             raise OSError(2, "No such file/directory: '{}'".format(path))
-        return fakes.VirtualFile(self, p, mode, self.hw.fs[p])
+        return cls(self, p, mode, self.hw.fs[p])
 
     # ================================================================ observing
     def on_show(self):

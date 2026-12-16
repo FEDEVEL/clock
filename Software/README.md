@@ -14,6 +14,26 @@ Before this, you need to have Circuitpython running on the clock board already (
 1. The board will be mounted as CIRCUITPY storage
 1. Copy all the files from RP2040 Files directory to CIRCUITPY storage (clock_setup.html and README.md are not needed)
 
+These files on the drive's top level are the clock's base copy of the firmware. Updates from the
+setup page (below) never change them.
+
+If the clock runs an update from the setup page (Firmware version on the page is not "dev"), files
+copied by hand are not used until the clock is told to run the top-level files again: send
+`{"command": "update_reset"}` on the data port (the clock restarts).
+
+## Updates from the setup page (over USB, no button, no drive)
+The setup page sends a new copy of the firmware to the clock over the same USB port it uses for
+the settings (fdvl_update.py):
+- The new copy goes into the folder that is not in use (fw_a/ or fw_b/). The copy that runs is
+  never touched, so a cut cable or a power cut during an update changes nothing.
+- Every file is read back and checked (CRC-32) before the clock switches. manifest.json is
+  written last; a folder without it does not count.
+- The clock restarts into the new copy as a "trial". After it has run for a minute it is kept.
+  If it crashes, freezes or does not load, code.py gives it 3 starts and then goes back to the
+  copy from before (the page then shows "update ... did not start").
+- Settings, time zone and the event log stay (they are in the power-safe store, not in files).
+- Not updated this way: CircuitPython itself, boot.py, code.py, safemode.py, settings.toml.
+
 
 # Testing on a computer
 The firmware can be run and tested without the clock:

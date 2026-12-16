@@ -1,4 +1,5 @@
 import json
+import time
 import usb_cdc
 
 from fdvl_rtc import RTC, RTCTime, seconds_since_2000
@@ -208,6 +209,7 @@ class SettingsManager:
     """
 
     MAX_LINE_LENGTH = 4096
+    READ_MORE_MS = 20
 
     def __init__(self, rtc: RTC, display: "Display", buzzer: Buzzer, light_sensor: "LightSensor"):
         self.store = None  # fdvl_store.Store, set by code.py before load_settings()
@@ -242,6 +244,14 @@ class SettingsManager:
         if waiting == 0:
             return
         self.rx_buffer += self.data_serial.read(waiting)
+        # A long line (an update chunk, ~2.7 kB) is bigger than the USB receive buffer: keep reading
+        # while the rest arrives (at most READ_MORE_MS), instead of one buffer per 60 Hz loop pass.
+        until = time.monotonic() + self.READ_MORE_MS / 1000
+        while b"\n" not in self.rx_buffer and len(self.rx_buffer) <= self.MAX_LINE_LENGTH \
+                and time.monotonic() < until:
+            waiting = self.data_serial.in_waiting
+            if waiting:
+                self.rx_buffer += self.data_serial.read(waiting)
         while b"\n" in self.rx_buffer:
             line, self.rx_buffer = self.rx_buffer.split(b"\n", 1)
             self.handle_command(line)

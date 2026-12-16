@@ -21,6 +21,7 @@ Layout: MAGIC (4 bytes), then records, each
          Z: time zone table (JSON object); empty payload = no table (legacy mode)
          E: one event (JSON object)
          C: the event log was cleared
+         U: firmware update state (JSON object, see fdvl_update); kept by every rewrite
 A length of 0xFFFF (erased flash) is where the free space starts.
 The old files are only read: on the first start with this firmware, or if the stored data was lost.
 """
@@ -29,7 +30,7 @@ from binascii import crc32
 
 MAGIC = b"FDS1"
 HEADER = 7
-SETTINGS, TIMEZONE, EVENT, CLEARED = 83, 90, 69, 67  # "S", "Z", "E", "C"
+SETTINGS, TIMEZONE, EVENT, CLEARED, UPDATE = 83, 90, 69, 67, 85  # "S", "Z", "E", "C", "U"
 MAX_EVENTS = 50     # kept in RAM; as many of the newest as fit stay in the flash
 KEEP_FREE = 1200    # bytes left free after a rewrite, for the next records
 MAX_RECORD = 1800   # settings and time zone tables must stay well below the 4 KB
@@ -47,6 +48,7 @@ class Store:
         self.size = len(nvm)
         self.settings = None    # dict of the stored settings, None = nothing stored
         self.tz = None          # time zone table as JSON text, "" = no table, None = nothing stored
+        self.update = None      # firmware update state (dict), None = nothing stored
         self.events = []        # event JSON lines, oldest first
         self.end = None         # where the next record goes; None = rewrite the log first
         self.damaged = 0        # records whose CRC failed (a write cut short)
@@ -100,6 +102,10 @@ class Store:
                 self.events.pop(0)
         elif kind == CLEARED:
             self.events = []
+        elif kind == UPDATE:
+            value = json.loads(text)
+            if isinstance(value, dict):
+                self.update = value
 
     # ------------------------------------------------------------ writing
     def set_settings(self, values):
@@ -115,6 +121,13 @@ class Store:
             raise ValueError("time zone table too large to store")
         self.tz = text
         self._add(TIMEZONE, text)
+
+    def set_update(self, values):
+        text = json.dumps(values)
+        if len(text) > MAX_RECORD:
+            raise ValueError("update state too large to store")
+        self.update = values
+        self._add(UPDATE, text)
 
     def add_event(self, text):
         self.events.append(text)
@@ -141,6 +154,8 @@ class Store:
             head += _record(SETTINGS, json.dumps(self.settings))
         if self.tz is not None:
             head += _record(TIMEZONE, self.tz)
+        if self.update is not None:
+            head += _record(UPDATE, json.dumps(self.update))
         room = self.size - KEEP_FREE - len(head)
         kept = []
         for text in reversed(self.events):

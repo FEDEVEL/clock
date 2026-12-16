@@ -198,7 +198,8 @@ class Hardware:
         self.light = light  # raw 16-bit ADC reading of the LDR divider
         self.strips = {DIGITS_PIN: Strip(DIGITS_PIN, 28), DOTS_PIN: Strip(DOTS_PIN, 3)}
         self.buzzer_log = []  # (t, duty_cycle, frequency)
-        self.fs = {}  # path -> str, the CIRCUITPY flash
+        self.fs = {}  # path -> str or bytes, the CIRCUITPY flash
+        self.dirs = set()  # folders on it ("/fw_a" ...)
         self.serial_rx = bytearray()  # host -> clock (data port)
         self.serial_tx = bytearray()  # clock -> host (data port)
         self.console = []  # (t, text) printed by the firmware
