@@ -1,0 +1,61 @@
+# Publishes the setup page and a firmware release on GitHub Pages (https://fedevel.github.io/clock/).
+# A release is a tag "fw-YYYY.MM.DD" (or fw-YYYY.MM.DD.N); the tag's message lines become the
+# "what's new" notes the page shows next to the Update button:
+#   git tag -a fw-2027.01.05 -m "Timer and stopwatch from the page" -m "Pause for the timer"
+#   git push origin fw-2027.01.05
+# One-time setup on GitHub: Settings > Pages > Source: "GitHub Actions".
+name: Publish setup page and firmware release
+
+on:
+  push:
+    tags: ["fw-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run the tests
+        working-directory: Software
+        run: |
+          pip install pytest
+          python -m pytest -q
+      - name: Build the site
+        working-directory: Software
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          case "$TAG" in fw-*) ;; *) TAG=$(git describe --tags --match 'fw-*' --abbrev=0) ;; esac
+          VERSION="${TAG#fw-}"
+          NOTES=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && NOTES+=(--notes "$line")
+          done < <(git tag -l --format='%(contents)' "$TAG")
+          python tools/make_release.py "$VERSION" ../_site "${NOTES[@]}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
