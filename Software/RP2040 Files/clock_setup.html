@@ -253,9 +253,21 @@
       color: #555;
     }
 
-    .temp-bar-labels #tempNow {
+    /* the normal room temperature: the day color unchanged */
+    .temp-middle {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      height: 24px;
+      border-left: 2px dashed #fff;
+      margin-left: -1px;
+    }
+
+    .temp-now {
+      text-align: center;
+      font-size: 0.9rem;
       font-weight: 600;
-      color: #000;
+      margin-top: 0.2rem;
     }
 
     .subhead {
@@ -415,9 +427,11 @@
         </div>
         <div class="temp-bar-wrap">
           <div class="temp-bar" id="tempBar"></div>
+          <div class="temp-middle"></div>
           <div class="temp-marker hidden" id="tempMarker"></div>
         </div>
-        <div class="temp-bar-labels"><span id="tempLow"></span><span id="tempNow"></span><span id="tempHigh"></span></div>
+        <div class="temp-bar-labels"><span id="tempLow"></span><span id="tempMid"></span><span id="tempHigh"></span></div>
+        <div class="temp-now" id="tempNow"></div>
       </details>
 
       <details>
@@ -1066,9 +1080,10 @@
       bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
       document.getElementById("tempLow").textContent = low.toFixed(1) + " \u00b0C";
       document.getElementById("tempHigh").textContent = high.toFixed(1) + " \u00b0C";
+      document.getElementById("tempMid").textContent = neutral.toFixed(1) + " \u00b0C normal";
       const now = clockRoomTemp;
       marker.classList.toggle("hidden", now === null);
-      document.getElementById("tempNow").textContent = now === null ? "" : "now " + now.toFixed(1) + " \u00b0C";
+      document.getElementById("tempNow").textContent = now === null ? "" : "\u25b2 now in the room: " + now.toFixed(1) + " \u00b0C";
       if (now !== null) marker.style.left = (100 * Math.max(0, Math.min(1, (now - low) / (high - low)))) + "%";
     }
     document.getElementById("settingsForm").addEventListener("input", updateSummaries);
