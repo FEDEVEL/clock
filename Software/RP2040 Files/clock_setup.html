@@ -234,6 +234,11 @@
       margin: 0;
       padding: 0.7rem 0.5rem;
     }
+    .control-row button[data-cmd="show"] {
+      white-space: nowrap;
+      font-size: 0.9rem;
+      padding: 0.7rem 0.3rem;
+    }
     .control-row input {
       flex: 1 1 7rem;
       width: auto;
@@ -439,6 +444,8 @@
       </div>
       <div class="control-row">
         <button type="button" class="ctl" data-cmd="show" data-screen="clock">Show clock</button>
+        <button type="button" class="ctl" data-cmd="show" data-screen="timer">Show timer</button>
+        <button type="button" class="ctl" data-cmd="show" data-screen="stopwatch">Show stopwatch</button>
       </div>
     </details>
 
@@ -1587,7 +1594,7 @@
         document.getElementById("controlOld").classList.toggle("hidden", !connected || "timer" in r);
         return;
       }
-      controlState = { timer: r.timer, stopwatch: r.stopwatch, at: Date.now() };
+      controlState = { timer: r.timer, stopwatch: r.stopwatch, screen: r.screen, at: Date.now() };
       renderControl();
     }
     function fmtDuration(sec) {
@@ -1632,6 +1639,11 @@
         enable('[data-cmd="timer"][data-action="stop"]', t.state !== "off");
         enable('[data-cmd="stopwatch"][data-action="start"]', w.state !== "running");
         enable('[data-cmd="stopwatch"][data-action="stop"]', w.state === "running");
+        // greyed out: what the clock shows now, and a timer or stopwatch that is not set
+        const shown = controlState.screen;
+        enable('[data-cmd="show"][data-screen="clock"]', shown !== "clock");
+        enable('[data-cmd="show"][data-screen="timer"]', shown !== "timer" && t.state !== "off");
+        enable('[data-cmd="show"][data-screen="stopwatch"]', shown !== "stopwatch" && w.state !== "off");
       }
     }
     async function controlCommand(obj, button) {
