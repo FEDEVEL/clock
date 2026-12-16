@@ -147,3 +147,15 @@ def test_preview_settings_changes_brightness_without_saving(make_emu):
     assert emu.display.brightness == pytest.approx(before, rel=0.1)
     r = cmd(emu, {"command": "preview_settings", "brightness_offset": 99})
     assert not r["ok"]
+
+
+def test_temp_fahrenheit_is_kept(make_emu):
+    from tests.test_settings import get_settings
+    emu = boot(make_emu)
+    s = get_settings(emu)
+    assert s["temp_fahrenheit"] is False
+    s.update(command="set_settings", temp_fahrenheit=True)
+    emu.send(s)
+    emu.run(0.5)
+    assert get_settings(emu)["temp_fahrenheit"] is True
+    assert emu.stored_settings()["temp_fahrenheit"] is True

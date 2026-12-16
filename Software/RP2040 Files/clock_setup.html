@@ -522,15 +522,22 @@
         <h3 class="subhead">Room temperature color</h3>
         <p class="note">The clock estimates the room temperature from its own sensors. When it is on, the day color looks a little colder (bluer) when the room is cool and warmer (redder) when the room is warm.</p>
         <div class="setting-row">
+          <label for="temp_unit">Temperature unit<span class="hint" data-text="For the temperatures on this page. Saved on the clock."></span></label>
+          <select id="temp_unit">
+            <option value="C">°C</option>
+            <option value="F">°F</option>
+          </select>
+        </div>
+        <div class="setting-row">
           <label for="temp_color_enabled">Colder / warmer day color</label>
           <input type="checkbox" id="temp_color_enabled">
         </div>
         <div class="setting-row">
-          <label for="temp_color_neutral">Normal room temperature (°C)<span class="hint" data-text="At this temperature the day color is unchanged."></span></label>
+          <label for="temp_color_neutral">Normal room temperature (<span class="temp-unit">°C</span>)<span class="hint" data-text="At this temperature the day color is unchanged."></span></label>
           <input type="number" step="0.5" id="temp_color_neutral">
         </div>
         <div class="setting-row">
-          <label for="temp_color_span">Full change at (± °C)<span class="hint" data-text="How many degrees colder or warmer the room must be for the strongest color change. Smaller = a stronger effect."></span></label>
+          <label for="temp_color_span">Full change at (± <span class="temp-unit">°C</span>)<span class="hint" data-text="How many degrees colder or warmer the room must be for the strongest color change. Smaller = a stronger effect."></span></label>
           <input type="number" step="0.5" id="temp_color_span">
         </div>
         <div class="temp-bar-wrap">
@@ -887,8 +894,7 @@
     // What the clock would show now: the day color, with the room temperature change when it is on.
     function previewColor() {
       const day = colorFieldValue(document.getElementById("display_default_color"));
-      const neutral = parseFloat(document.getElementById("temp_color_neutral").value);
-      const span = parseFloat(document.getElementById("temp_color_span").value);
+      const neutral = neutralC(), span = spanC();
       if (!document.getElementById("temp_color_enabled").checked || clockRoomTemp === null || isNaN(neutral) || !(span > 0)) return day;
       return tintLed(day.split(",").map(Number), clockRoomTemp, neutral, span).join(",");
     }
@@ -1259,6 +1265,9 @@
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
+      // the room color fields arrived in °C: show them in the clock's unit (older firmware: guess from the browser)
+      tempF = false;
+      setTempUnit(known("temp_fahrenheit") ? settings.temp_fahrenheit === true : navigator.language === "en-US");
       COLOR_IDS.forEach(bindColorPicker);
       themeSelect.value = currentTheme();
       updateSummaries();
@@ -1273,7 +1282,7 @@
       const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
       const text = {};
       // the clock's room temperature estimate (from its own sensors, so roughly) next to its time
-      text.time = (clockRoomTemp === null || !clockTime ? "" : "~" + clockRoomTemp.toFixed(1) + " \u00b0C \u00a0 ") + clockTimeText();
+      text.time = clockTimeText() + (clockRoomTemp === null || !clockTime ? "" : " \u00a0 ~" + fmtTemp(clockRoomTemp));
       const theme = THEMES[themeSelect.value];
       text.colors = theme ? theme.name.replace(/ \(.*\)/, "") : "Custom";
       text.brightness = on("auto_brightness") ? "Automatic" : "Fixed levels";
@@ -1284,7 +1293,7 @@
       const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
       text.sounds = beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off";
       if (on("temp_color_enabled")) {
-        text.colors += clockRoomTemp === null ? ", room color on" : ", room " + clockRoomTemp.toFixed(1) + " \u00b0C";
+        text.colors += clockRoomTemp === null ? ", room color on" : ", room " + fmtTemp(clockRoomTemp);
       }
       text.update = updateSummaryText;
       renderControl();
@@ -1309,9 +1318,35 @@
       return [[mx, u, p], [q, mx, p], [p, mx, u], [p, q, mx], [u, p, mx], [mx, p, q]][i % 6].map(x => Math.round(x));
     }
 
+    // Temperatures: the clock works in °C; the page shows °C or °F (temp_fahrenheit, saved on the clock).
+    // The two room color fields show the chosen unit; neutralC()/spanC() read them back in °C.
+    let tempF = false;
+    const cToShown = c => tempF ? c * 9 / 5 + 32 : c;
+    function fmtTemp(c) { return cToShown(c).toFixed(1) + (tempF ? " \u00b0F" : " \u00b0C"); }
+    function neutralC() {
+      const v = parseFloat(document.getElementById("temp_color_neutral").value);
+      return tempF ? (v - 32) * 5 / 9 : v;
+    }
+    function spanC() {
+      const v = parseFloat(document.getElementById("temp_color_span").value);
+      return tempF ? v * 5 / 9 : v;
+    }
+    const tenth = x => Math.round(x * 10) / 10;
+    function setTempUnit(f) {
+      const n = neutralC(), sp = spanC();   // in °C, read with the old unit
+      tempF = f;
+      document.getElementById("temp_unit").value = f ? "F" : "C";
+      document.querySelectorAll(".temp-unit").forEach(el => { el.textContent = f ? "\u00b0F" : "\u00b0C"; });
+      for (const id of ["temp_color_neutral", "temp_color_span"]) document.getElementById(id).step = f ? "0.1" : "0.5";
+      if (!isNaN(n)) document.getElementById("temp_color_neutral").value = tenth(cToShown(n));
+      if (!isNaN(sp)) document.getElementById("temp_color_span").value = tenth(f ? sp * 9 / 5 : sp);
+      drawTempBar();
+      updateSummaries();
+    }
+    document.getElementById("temp_unit").addEventListener("change", e => setTempUnit(e.target.value === "F"));
+
     function drawTempBar() {
-      const neutral = parseFloat(document.getElementById("temp_color_neutral").value);
-      const span = parseFloat(document.getElementById("temp_color_span").value);
+      const neutral = neutralC(), span = spanC();
       const bar = document.getElementById("tempBar"), marker = document.getElementById("tempMarker");
       if (isNaN(neutral) || isNaN(span) || span <= 0) { bar.style.background = ""; return; }
       const day = colorFieldValue(document.getElementById("display_default_color")).split(",").map(Number);
@@ -1322,12 +1357,12 @@
         stops.push(rgbStringToHex(tintLed(day, c, neutral, span).join(",")) + " " + (i * 5) + "%");
       }
       bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
-      document.getElementById("tempLow").textContent = low.toFixed(1) + " \u00b0C";
-      document.getElementById("tempHigh").textContent = high.toFixed(1) + " \u00b0C";
-      document.getElementById("tempMid").textContent = neutral.toFixed(1) + " \u00b0C normal";
+      document.getElementById("tempLow").textContent = fmtTemp(low);
+      document.getElementById("tempHigh").textContent = fmtTemp(high);
+      document.getElementById("tempMid").textContent = fmtTemp(neutral) + " normal";
       const now = clockRoomTemp;
       marker.classList.toggle("hidden", now === null);
-      document.getElementById("tempNow").textContent = now === null ? "" : "\u25b2 now in the room: " + now.toFixed(1) + " \u00b0C";
+      document.getElementById("tempNow").textContent = now === null ? "" : "\u25b2 now in the room: " + fmtTemp(now);
       if (now !== null) marker.style.left = (100 * Math.max(0, Math.min(1, (now - low) / (high - low)))) + "%";
     }
     document.getElementById("settingsForm").addEventListener("input", updateSummaries);
@@ -1385,6 +1420,11 @@
       COLOR_IDS.filter(known).forEach(id => {
         settings[id] = colorFieldValue(document.getElementById(id));
       });
+      if (known("temp_color_neutral")) {
+        settings.temp_color_neutral = tenth(neutralC());
+        settings.temp_color_span = tenth(spanC());
+      }
+      if (known("temp_fahrenheit")) settings.temp_fahrenheit = tempF;
       if (known("wake_hour")) {
         const [h, m] = (document.getElementById("wake_time").value || "06:00").split(":").map(Number);
         settings.wake_hour = h;
