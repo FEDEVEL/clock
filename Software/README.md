@@ -34,6 +34,20 @@ the settings (fdvl_update.py):
 - Settings, time zone and the event log stay (they are in the power-safe store, not in files).
 - Not updated this way: CircuitPython itself, boot.py, code.py, safemode.py, settings.toml.
 
+## Publishing a release (GitHub Pages)
+The setup page is published at https://fedevel.github.io/clock/ together with the newest release
+(release/manifest.json and release/files/). The page offers "Update to ..." when the clock runs an
+older version. A release is a tag; its message lines are the notes shown next to the button:
+
+```bash
+git tag -a fw-2027.01.05 -m "Timer and stopwatch from the page" -m "Pause for the timer"
+git push origin fw-2027.01.05
+```
+
+The workflow .github/workflows/pages.yml runs the tests, builds the site with tools/make_release.py
+and publishes it. One-time setup on GitHub: Settings > Pages > Source: "GitHub Actions".
+To try a release locally: `python tools/make_release.py 2027.01.05 /tmp/site`.
+
 
 # Testing on a computer
 The firmware can be run and tested without the clock:

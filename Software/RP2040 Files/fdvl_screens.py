@@ -76,7 +76,11 @@ class TimerScreen(Screen):
     LONG PRESSING on BOTTOM resets the timer to 5 seconds.
     It also resets automatically if the time is < -600 seconds
     and you are off the screen.
+
+    The setup page can also start (any time), pause, resume and stop it (see fdvl_control).
+    Going back to the clock never stops it.
     """
+    MAX_SECONDS = 99 * 3600
     NAME = "timer"  # reported by the "status" serial command
 
     def __init__(self, display: Display, ticker: Ticker, buzzer: Buzzer):
@@ -86,6 +90,42 @@ class TimerScreen(Screen):
 
         self.reference_tick = None
         self.alarm_done = False
+        self.paused = None  # seconds left while paused (None = not paused)
+
+    def start(self, seconds):
+        self.reference_tick = self.ticker.get_tick() + seconds
+        self.paused = None
+        self.alarm_done = False
+
+    def pause(self):
+        left = self.remaining()
+        if self.paused is None and left is not None and left > 0:
+            self.paused = left
+
+    def resume(self):
+        if self.paused is not None:
+            self.reference_tick = self.ticker.get_tick() + self.paused
+            self.paused = None
+
+    def stop(self):
+        self.reference_tick = None
+        self.paused = None
+
+    def remaining(self):
+        if self.paused is not None:
+            return self.paused
+        if self.reference_tick is None:
+            return None
+        return self.reference_tick - self.ticker.get_tick()
+
+    def state(self):
+        """{"state": "off" | "running" | "paused" | "finished", "seconds": left (negative = since it ran out)}"""
+        left = self.remaining()
+        if left is None or left <= -600:
+            return {"state": "off", "seconds": None}
+        if self.paused is not None:
+            return {"state": "paused", "seconds": left}
+        return {"state": "running" if left > 0 else "finished", "seconds": left}
 
     def switch_to(self): 
         if (self.reference_tick and self.reference_tick - self.ticker.get_tick() <= -600):
@@ -107,6 +147,9 @@ class TimerScreen(Screen):
     def update(self) -> bool:
         if self.reference_tick is None:
             return False
+        if self.paused is not None:  # the end moves along with the time: nothing counts down
+            self.reference_tick = self.ticker.get_tick() + self.paused
+            return False
         remaining = self.reference_tick - self.ticker.get_tick()
         if remaining > 0:
             self.alarm_done = False
@@ -120,16 +163,23 @@ class TimerScreen(Screen):
     def handle_button_input(self, events):
         event = events[0]
         if event == ButtonEvent(ButtonName.UP, ButtonEventType.SHORT_PRESS):
-            self.reference_tick += 5
+            self._add(5)
         elif event == ButtonEvent(ButtonName.DOWN, ButtonEventType.SHORT_PRESS):
-            self.reference_tick += 60
+            self._add(60)
         elif event == ButtonEvent(ButtonName.BOTTOM, ButtonEventType.HOLD_START):
-            self.reference_tick = self.ticker.get_tick() + 5
+            self.start(5)
+
+    def _add(self, seconds):
+        if self.paused is not None:
+            self.paused += seconds
+        self.reference_tick += seconds
 
 class StopwatchScreen(Screen):
     """
     Stopwatch screen.
-    Pressing UP starts the stopwatch.
+    The first visit starts it from 0. After that it keeps its state: going back to the clock
+    never stops or resets it.
+    Pressing UP starts / stops the stopwatch.
     DOWN resets the stopwatch, but only if it's paused.
     """
     NAME = "stopwatch"  # reported by the "status" serial command
@@ -139,18 +189,42 @@ class StopwatchScreen(Screen):
         self.ticker = ticker
         self.reference_tick = 0
         self.offset = 0
-        self.running = True
+        self.running = False
+        self.started = False  # used since the start-up
 
     def switch_to(self):
+        if not self.started:
+            self.start()
+
+    def seconds(self):
+        if self.running:
+            return self.offset + self.ticker.get_tick() - self.reference_tick
+        return self.offset
+
+    def start(self):
+        if not self.running:
+            self.reference_tick = self.ticker.get_tick()
+            self.running = True
+        self.started = True
+
+    def stop(self):
+        if self.running:
+            self.offset += self.ticker.get_tick() - self.reference_tick
+            self.running = False
+
+    def reset(self):
+        self.stop()
         self.offset = 0
-        self.reference_tick = self.ticker.get_tick()
-        self.running = True
+        self.started = True
+
+    def state(self):
+        """{"state": "off" | "running" | "stopped", "seconds": shown time}"""
+        if not self.started:
+            return {"state": "off", "seconds": None}
+        return {"state": "running" if self.running else "stopped", "seconds": self.seconds()}
 
     def render(self):
-        display_seconds = self.offset 
-        if self.running:
-            display_seconds += self.ticker.get_tick() - self.reference_tick
-        self.display.show_seconds(display_seconds, BrightnessMode.NORMAL, self.display.STOPWATCH_COLOR, True)
+        self.display.show_seconds(self.seconds(), BrightnessMode.NORMAL, self.display.STOPWATCH_COLOR, True)
     
     def update(self):
         pass
@@ -159,12 +233,10 @@ class StopwatchScreen(Screen):
         event = events[0]
         if event == ButtonEvent(ButtonName.UP, ButtonEventType.SHORT_PRESS):
             if self.running:
-                self.offset += self.ticker.get_tick() - self.reference_tick
+                self.stop()
             else:
-                self.reference_tick = self.ticker.get_tick()
-            self.running = not self.running
+                self.start()
         elif event == ButtonEvent(ButtonName.DOWN, ButtonEventType.SHORT_PRESS):
             if self.running:
                 return
-            self.offset = 0
-            self.reference_tick = self.ticker.get_tick()
+            self.reset()

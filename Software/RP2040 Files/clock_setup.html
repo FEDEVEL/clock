@@ -214,6 +214,43 @@
       margin-left: 0;
     }
 
+    /* the three parts of the page: Control (open), Settings, Update */
+    details.part {
+      border: 2px solid #ccc;
+    }
+    details.part > summary {
+      font-size: 1.35rem;
+    }
+    .control-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.6rem;
+      align-items: center;
+    }
+    .control-row button {
+      width: auto;
+      flex: 1 1 3rem;
+      margin: 0;
+      padding: 0.7rem 0.5rem;
+    }
+    .control-row input {
+      flex: 1 1 7rem;
+      width: auto;
+    }
+    .control-state {
+      float: right;
+      font-weight: 600;
+      color: #222;
+    }
+    button.flash {
+      outline: 3px solid #4a4;
+    }
+    #updProgress {
+      width: 100%;
+      margin-top: 0.8rem;
+    }
+
     /* the current value in the title of a closed section, e.g. "Night time   22:00 - 05:00" */
     .summary-value {
       float: right;
@@ -373,8 +410,41 @@
   </div>
 
   <div id="mainModal" class="modal hidden">
-    <h1>Device Settings</h1>
+    <h1>FDVL Clock</h1>
 
+    <details class="part" id="controlSection" open>
+      <summary>Control <span class="summary-value" data-summary="time"></span></summary>
+      <p class="note hidden" id="controlOld">This clock's firmware has no remote control yet. Update it (below) first.</p>
+      <h3 class="subhead">Timer <span class="control-state" id="timerState"></span></h3>
+      <div class="control-row">
+        <button type="button" class="ctl" data-timer="60">1 min</button>
+        <button type="button" class="ctl" data-timer="300">5 min</button>
+        <button type="button" class="ctl" data-timer="600">10 min</button>
+        <button type="button" class="ctl" data-timer="900">15 min</button>
+        <button type="button" class="ctl" data-timer="1500">25 min</button>
+      </div>
+      <div class="control-row">
+        <input type="text" id="timerCustom" placeholder="minutes, or h:mm:ss" aria-label="Timer time">
+        <button type="button" class="ctl" id="timerCustomStart">Start</button>
+      </div>
+      <div class="control-row">
+        <button type="button" class="ctl" data-cmd="timer" data-action="pause">Pause</button>
+        <button type="button" class="ctl" data-cmd="timer" data-action="resume">Resume</button>
+        <button type="button" class="ctl" data-cmd="timer" data-action="stop">Stop</button>
+      </div>
+      <h3 class="subhead">Stopwatch <span class="control-state" id="stopwatchState"></span></h3>
+      <div class="control-row">
+        <button type="button" class="ctl" data-cmd="stopwatch" data-action="start">Start</button>
+        <button type="button" class="ctl" data-cmd="stopwatch" data-action="stop">Stop</button>
+        <button type="button" class="ctl" data-cmd="stopwatch" data-action="reset">Reset</button>
+      </div>
+      <div class="control-row">
+        <button type="button" class="ctl" data-cmd="show" data-screen="clock">Show clock</button>
+      </div>
+    </details>
+
+    <details class="part" id="settingsSection">
+    <summary>Settings</summary>
     <form id="settingsForm">
 
       <details>
@@ -680,7 +750,6 @@
       <details>
         <summary>Logging and clock info</summary>
         <div class="setting-row"><label>Clock ID</label><span id="clockId" style="margin-left:auto">?</span></div>
-        <div class="setting-row"><label>Firmware version</label><span id="fwVersion" style="margin-left:auto">?</span></div>
         <div class="setting-row">
           <label for="hw_ldr_pullup_kohm">Light sensor pull-up resistor (k&Omega;, 0 = detect)<span class="hint" data-text="0: the clock finds out at start-up whether 10 or 100 k&Omega; is fitted. The light thresholds are adjusted to it, so all boards switch at the same light level."></span></label>
           <input type="number" id="hw_ldr_pullup_kohm" min="0" max="1000"> <span id="pullupDetected"></span>
@@ -701,6 +770,17 @@
         Save Settings
       </button>
     </form>
+    </details>
+
+    <details class="part" id="updateSection">
+      <summary>Update <span class="summary-value" data-summary="update"></span></summary>
+      <div class="setting-row"><label>On the clock</label><span id="fwVersion" style="margin-left:auto">?</span></div>
+      <div class="setting-row"><label>Newest</label><span id="updLatest" style="margin-left:auto">?</span></div>
+      <div class="note" id="updNotes"></div>
+      <button type="button" id="updButton" class="hidden">Update</button>
+      <progress id="updProgress" class="hidden" max="1" value="0"></progress>
+      <p class="note" id="updMsg"></p>
+    </details>
 
   </div>
 
@@ -859,20 +939,36 @@
 
     async function connectSerial() {
       showConnectError("");
+      let chosen;
       try {
         // only CircuitPython boards (the clock) are listed
-        port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239A }] });
+        chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239A }] });
       } catch (err) {
         return;  // the user closed the list
       }
+      const result = await openClock(chosen);
+      if (result === "busy") {
+        showConnectError("Could not open this port. Is another page or program using the clock? Close it and try again.");
+      } else if (result === "console") {
+        // a Mac names the clock's ports ...01 (developer) and ...03 (settings); Windows uses COM numbers
+        const mac = /Mac/.test(navigator.userAgent);
+        showConnectError("That was the clock's developer port. Please pick the other FDVL Clock in the list" +
+                         (mac ? " (the one ending in 03)." : "."),
+                         mac ? "Connect again: pick the one ending in 03" : "Connect again: pick the other FDVL Clock");
+      }
+    }
+
+    // Open one port and check that it is the clock's settings port: "ok", "busy" or "console".
+    async function openClock(chosen) {
+      port = chosen;
       try {
         await port.open({ baudRate: 115200 });
         writer = port.writable.getWriter();
         reader = port.readable.getReader();
       } catch (err) {
         console.error("Connection failed:", err);
-        showConnectError("Could not open this port. Is another page or program using the clock? Close it and try again.");
-        return;
+        try { await port.close(); } catch (e) {}
+        return "busy";
       }
       lastSettings = null;
       buffer = "";  // nothing left over from a port tried before (the console sends half lines)
@@ -887,17 +983,31 @@
       }
       if (!lastSettings) {
         await closePort();
-        // a Mac names the clock's ports ...01 (developer) and ...03 (settings); Windows uses COM numbers
-        const mac = /Mac/.test(navigator.userAgent);
-        showConnectError("That was the clock's developer port. Please pick the other FDVL Clock in the list" +
-                         (mac ? " (the one ending in 03)." : "."),
-                         mac ? "Connect again: pick the one ending in 03" : "Connect again: pick the other FDVL Clock");
-        return;
+        return "console";
       }
       console.log("Connected to board.");
       changeConnectedState(true);
-      await send({ command: "get_info" });
+      onInfo(await request({ command: "get_info" }) || await request({ command: "get_info" }));
       startClockTime(true);
+      checkForUpdate();
+      return "ok";
+    }
+
+    // After a restart (update) the clock comes back as a new USB device: find it again among the
+    // ports this page may already use, without asking. false if it does not come back in time.
+    async function reconnect(timeoutMs) {
+      const end = Date.now() + timeoutMs;
+      while (Date.now() < end) {
+        await new Promise(r => setTimeout(r, 1500));
+        let ports = [];
+        try { ports = await navigator.serial.getPorts(); } catch (e) {}
+        for (const p of ports) {
+          const info = p.getInfo ? p.getInfo() : {};
+          if (info.usbVendorId !== undefined && info.usbVendorId !== 0x239A) continue;
+          if (await openClock(p) === "ok") return true;
+        }
+      }
+      return false;
     }
 
     async function send(obj) {
@@ -935,6 +1045,7 @@
         }
       } catch (err) {
         console.error("Read error:", err);
+        if (updateRestarting) return;  // the clock restarts after an update: reconnectAfterUpdate() takes over
         changeConnectedState(false);
       }
     }
@@ -1015,12 +1126,14 @@
       }
     }
 
-    // get_info arrives through quietHandlers
-    quietHandlers.get_info = data => {
+    // The reply to get_info (null: no answer, ok false: firmware older than get_info)
+    function onInfo(data) {
+      data = data || { ok: false };
       if (data.ok) {
         clockInfo = data;
         document.getElementById("clockId").textContent = data.id;
         document.getElementById("fwVersion").textContent = firmwareText(data);
+        if (latestRelease) showUpdateState();
         const hw = data.hw || {};
         if ("ldr_pullup_detected_kohm" in hw) {
           document.getElementById("pullupDetected").textContent =
@@ -1028,6 +1141,7 @@
             ", used: " + hw.ldr_pullup_used_kohm + " k\u03a9";
         }
       } else {
+        clockInfo = null;
         document.getElementById("clockId").textContent = "(old firmware)";
         document.getElementById("fwVersion").textContent = "older than 2026-12 (no version)";
       }
@@ -1097,6 +1211,8 @@
       if (on("temp_color_enabled")) {
         text.colors += clockRoomTemp === null ? ", room color on" : ", room " + clockRoomTemp.toFixed(1) + " \u00b0C";
       }
+      text.update = updateSummaryText;
+      renderControl();
       document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
       drawTempBar();
     }
@@ -1386,6 +1502,7 @@
     async function readClockTime() {
       const r = await getStatus();
       clockRoomTemp = r && r.ok && typeof r.room_temp === "number" ? r.room_temp : null;
+      if (r && r.ok) setControlState(r);
       const m = r && r.ok && /(\d\d):(\d\d):(\d\d)$/.exec(r.time || "");
       clockTime = m ? { secs: (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]), at: Date.now() } : null;
       updateSummaries();
@@ -1460,6 +1577,291 @@
     }
 
     showTimezoneSummary();
+
+    // ================================================================ Control
+    // The clock's timer and stopwatch (from "status" and every control reply), counted on locally
+    // between two readings so the text changes every second.
+    var controlState = null;  // { timer: {state, seconds}, stopwatch: {state, seconds}, at: Date.now() }
+    function setControlState(r) {
+      if (!r.timer && !r.stopwatch) {
+        controlState = null;
+        document.getElementById("controlOld").classList.toggle("hidden", !connected || "timer" in r);
+        return;
+      }
+      controlState = { timer: r.timer, stopwatch: r.stopwatch, at: Date.now() };
+      renderControl();
+    }
+    function fmtDuration(sec) {
+      sec = Math.abs(Math.round(sec));
+      const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = sec % 60;
+      return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0");
+    }
+    function renderControl() {
+      const timerEl = document.getElementById("timerState"), swEl = document.getElementById("stopwatchState");
+      if (!timerEl) return;
+      let timerText = "", swText = "";
+      let t = null, w = null;
+      if (controlState) {
+        const gone = Math.floor((Date.now() - controlState.at) / 1000);
+        t = controlState.timer || { state: "off" };
+        w = controlState.stopwatch || { state: "off" };
+        if (t.state === "running" || t.state === "finished") {
+          const left = t.seconds - gone;
+          if (left > 0) timerText = fmtDuration(left) + " left";
+          else if (left > -600) timerText = "finished " + fmtDuration(left) + " ago";
+        } else if (t.state === "paused") {
+          timerText = "paused at " + fmtDuration(t.seconds);
+        }
+        if (w.state === "running") swText = fmtDuration(w.seconds + gone) + " running";
+        else if (w.state === "stopped" && w.seconds > 0) swText = fmtDuration(w.seconds) + " stopped";
+      }
+      timerEl.textContent = timerText;
+      swEl.textContent = swText;
+      const enable = (sel, on) => document.querySelectorAll(sel).forEach(b => { b.disabled = !on; });
+      const ok = connected && controlState !== null;
+      enable("#controlSection button.ctl", ok);
+      if (ok) {
+        enable('[data-cmd="timer"][data-action="pause"]', t.state === "running");
+        enable('[data-cmd="timer"][data-action="resume"]', t.state === "paused");
+        enable('[data-cmd="timer"][data-action="stop"]', t.state !== "off");
+        enable('[data-cmd="stopwatch"][data-action="start"]', w.state !== "running");
+        enable('[data-cmd="stopwatch"][data-action="stop"]', w.state === "running");
+      }
+    }
+    async function controlCommand(obj, button) {
+      const r = await request(obj);
+      if (!r) { alert("No answer from the clock."); return; }
+      if (!r.ok) { alert("The clock reported a problem: " + (r.error || "unknown error")); return; }
+      setControlState(r);
+      if (button) {  // a short sign that it worked; the clock itself shows the rest
+        button.classList.add("flash");
+        setTimeout(() => button.classList.remove("flash"), 400);
+      }
+    }
+    // "25" = 25 minutes, "1:30" = 1 min 30 s, "1:30:00" = 1 h 30 min
+    function parseTimerText(text) {
+      const parts = text.trim().split(":").map(p => p.trim());
+      if (!parts.every(p => /^\d+$/.test(p)) || parts.length > 3) return null;
+      const n = parts.map(Number);
+      const sec = n.length === 1 ? n[0] * 60 : n.length === 2 ? n[0] * 60 + n[1] : n[0] * 3600 + n[1] * 60 + n[2];
+      return sec >= 1 && sec <= 99 * 3600 ? sec : null;
+    }
+    document.querySelectorAll("#controlSection button[data-timer]").forEach(b => b.addEventListener("click", () =>
+      controlCommand({ command: "timer", action: "start", seconds: parseInt(b.dataset.timer) }, b)));
+    document.getElementById("timerCustomStart").addEventListener("click", e => {
+      const sec = parseTimerText(document.getElementById("timerCustom").value);
+      if (sec === null) { alert("Please enter minutes (e.g. 45), m:ss (e.g. 1:30) or h:mm:ss (e.g. 1:30:00)."); return; }
+      controlCommand({ command: "timer", action: "start", seconds: sec }, e.target);
+    });
+    document.getElementById("timerCustom").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); document.getElementById("timerCustomStart").click(); }
+    });
+    document.querySelectorAll("#controlSection button[data-cmd]").forEach(b => b.addEventListener("click", () => {
+      const obj = { command: b.dataset.cmd };
+      if (b.dataset.action) obj.action = b.dataset.action;
+      if (b.dataset.screen) obj.screen = b.dataset.screen;
+      controlCommand(obj, b);
+    }));
+
+    // ================================================================ Update
+    // Releases are published next to this page on GitHub Pages (release/manifest.json + release/files/).
+    // Opened as a local file, the page reads them from there too.
+    const RELEASE_SITE = "https://fedevel.github.io/clock/";
+    const releaseBase = (/^https?:$/.test(location.protocol) ? new URL(".", location.href).href : RELEASE_SITE) + "release/";
+    var latestRelease = null;     // manifest.json of the newest release
+    var updateSummaryText = "";
+    var updateRestarting = false;
+
+    function versionParts(v) { return String(v).split(/[.\-]/).map(x => /^\d+$/.test(x) ? parseInt(x) : x); }
+    function newerThan(a, b) {   // release versions are dates: 2027.01.05, 2027.01.05.2
+      const pa = versionParts(a), pb = versionParts(b);
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const x = pa[i] === undefined ? -1 : pa[i], y = pb[i] === undefined ? -1 : pb[i];
+        if (x !== y) return typeof x === typeof y ? x > y : String(x) > String(y);
+      }
+      return false;
+    }
+
+    async function checkForUpdate() {
+      const latest = document.getElementById("updLatest");
+      latest.textContent = "checking…";
+      try {
+        const r = await fetch(releaseBase + "manifest.json", { cache: "no-store" });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        latestRelease = await r.json();
+      } catch (e) {
+        console.warn("No release information:", e);
+        latestRelease = null;
+      }
+      showUpdateState();
+    }
+
+    function showUpdateState() {
+      const info = clockInfo || {};
+      const button = document.getElementById("updButton");
+      const notes = document.getElementById("updNotes");
+      const latest = document.getElementById("updLatest");
+      button.classList.add("hidden");
+      notes.textContent = "";
+      if (!latestRelease) {
+        latest.textContent = "not available (no internet?)";
+        updateSummaryText = info.version || "";
+        updateSummaries();
+        return;
+      }
+      latest.textContent = latestRelease.version;
+      const v = info.version;
+      if (!info.firmware) {
+        notes.textContent = "This clock's firmware is too old to be updated from this page. It needs to be " +
+          "updated once by hand: see the instructions on the project's GitHub page.";
+        updateSummaryText = "update by hand needed";
+      } else if (latestRelease.min_circuitpython && info.circuitpython &&
+                 newerThan(latestRelease.min_circuitpython, info.circuitpython)) {
+        notes.textContent = "This update needs CircuitPython " + latestRelease.min_circuitpython +
+          " (the clock has " + info.circuitpython + "). It has to be installed by hand: see the project's GitHub page.";
+        updateSummaryText = "update by hand needed";
+      } else if (v === latestRelease.version) {
+        updateSummaryText = v + ", up to date";
+      } else {
+        const newer = v === "dev" || newerThan(latestRelease.version, v);
+        if (!newer) {
+          updateSummaryText = v + ", newer than the release";
+        } else {
+          updateSummaryText = "new version " + latestRelease.version;
+          notes.textContent = (latestRelease.notes || []).join(" · ");
+          button.textContent = "Update to " + latestRelease.version;
+          button.classList.remove("hidden");
+          button.disabled = !!(info.firmware && info.firmware.trial);
+          if (button.disabled) notes.textContent = "The last update is still being tried (about a minute).";
+        }
+      }
+      updateSummaries();
+    }
+
+    const CRC_TABLE = (() => {
+      const t = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+        t[n] = c >>> 0;
+      }
+      return t;
+    })();
+    function crc32(bytes) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    function toBase64(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 4096) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 4096));
+      return btoa(bin);
+    }
+
+    async function runUpdate() {
+      const rel = latestRelease;
+      const msg = document.getElementById("updMsg");
+      const bar = document.getElementById("updProgress");
+      const button = document.getElementById("updButton");
+      const say = t => { msg.textContent = t; };
+      button.disabled = true;
+      bar.classList.remove("hidden");
+      bar.value = 0;
+      startClockTime(false);  // no status requests in between
+      try {
+        say("Downloading " + rel.version + "…");
+        const files = [];
+        for (const f of rel.files) {
+          const r = await fetch(releaseBase + "files/" + f.name, { cache: "no-store" });
+          if (!r.ok) throw new Error("download of " + f.name + " failed (HTTP " + r.status + ")");
+          const bytes = new Uint8Array(await r.arrayBuffer());
+          if (bytes.length !== f.size || crc32(bytes) !== f.crc) throw new Error(f.name + " was damaged on the way, try again");
+          files.push({ name: f.name, bytes });
+        }
+        const total = files.reduce((n, f) => n + f.bytes.length, 0);
+        say("Sending to the clock… Please don't unplug it.");
+        let r = await request({ command: "update_begin", version: rel.version,
+                                files: rel.files.map(f => ({ name: f.name, size: f.size, crc: f.crc })) }, 20000);
+        if (!r || !r.ok) throw new Error(r ? r.error : "no answer from the clock");
+        const CHUNK = 2048;
+        let done = 0;
+        for (const f of files) {
+          let off = 0, retries = 0;
+          while (off < f.bytes.length) {
+            const chunk = f.bytes.subarray(off, off + CHUNK);
+            r = await request({ command: "update_write", name: f.name, offset: off,
+                                data: toBase64(chunk), crc: crc32(chunk) }, 10000);
+            if (!r || !r.ok || r.resend) {
+              if (++retries > 5) throw new Error(r && r.error ? r.error : "the transfer keeps failing");
+              if (r && typeof r.written === "number") off = r.written;
+              continue;
+            }
+            retries = 0;
+            done += r.written - off;
+            off = r.written;
+            bar.value = done / total;
+          }
+        }
+        say("Checking…");
+        r = await request({ command: "update_finish" }, 60000);
+        if (!r || !r.ok) throw new Error(r ? r.error : "no answer from the clock");
+        say("Installed. The clock restarts…");
+        await reconnectAfterUpdate(rel.version);
+      } catch (e) {
+        console.error("Update failed:", e);
+        try { await request({ command: "update_abort" }, 5000); } catch (x) {}
+        say("Update failed: " + e.message + ". The clock still runs its old version.");
+        button.disabled = false;
+        if (connected) startClockTime(true);
+      } finally {
+        bar.classList.add("hidden");
+      }
+    }
+
+    async function reconnectAfterUpdate(version) {
+      const say = t => { document.getElementById("updMsg").textContent = t; };
+      updateRestarting = true;
+      await closePort();
+      const back = await reconnect(40000);
+      if (!back) {
+        updateRestarting = false;
+        changeConnectedState(false);
+        showConnectError("The update was installed and the clock restarted. Connect again to see it.", "Connect again");
+        return;
+      }
+      // The new version runs on trial: after about a minute it confirms itself, or the clock goes back.
+      say("Running the new version on trial…");
+      const end = Date.now() + 150000;
+      while (Date.now() < end) {
+        await new Promise(r => setTimeout(r, 5000));
+        let info = connected ? await request({ command: "get_info" }) : null;
+        if (!info) {  // a restart (the new version did not start): find the clock again
+          await closePort();
+          if (!await reconnect(40000)) break;
+          continue;
+        }
+        const fw = info.firmware || {};
+        if (info.ok) onInfo(info);
+        if (info.version === version && !fw.trial) {
+          updateRestarting = false;
+          onInfo(info);
+          say("Done: the clock runs " + version + ".");
+          return;
+        }
+        if (fw.failed === version) {
+          updateRestarting = false;
+          onInfo(info);
+          say("The new version did not start on this clock, so it went back to " + info.version + ". Nothing is lost.");
+          return;
+        }
+      }
+      updateRestarting = false;
+      say("The update was installed; the clock did not answer for a while. Reconnect to check its version.");
+    }
+
+    document.getElementById("updButton").addEventListener("click", () => {
+      if (latestRelease) runUpdate();
+    });
   </script>
 </body>
 </html>

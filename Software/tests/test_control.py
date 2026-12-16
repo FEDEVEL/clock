@@ -1,0 +1,130 @@
+"""
+Timer and stopwatch from the setup page's Control section (fdvl_control), and the rule that
+going back to the clock never stops either of them (also with the clock's own buttons).
+"""
+import pytest
+
+from tests.conftest import assert_alive, screen, settings
+
+
+def boot(make_emu):
+    emu = make_emu(settings=settings())
+    emu.run(2)
+    return emu
+
+
+def cmd(emu, data, wait=0.2):
+    emu.received_json()
+    emu.send(data)
+    emu.run(wait)
+    replies = [r for r in emu.received_json() if r.get("command") == data["command"]]
+    assert replies, "no reply to {}".format(data["command"])
+    return replies[-1]
+
+
+def status(emu):
+    return cmd(emu, {"command": "status"})
+
+
+def test_start_a_timer_from_the_page(make_emu):
+    emu = boot(make_emu)
+    r = cmd(emu, {"command": "timer", "action": "start", "seconds": 25 * 60})
+    assert r["ok"] and r["screen"] == "timer" and r["timer"]["state"] == "running"
+    assert screen(emu) == "TimerScreen"
+    emu.run(3)
+    st = status(emu)["timer"]
+    assert st["state"] == "running" and 25 * 60 - 5 <= st["seconds"] <= 25 * 60 - 2
+    assert emu.display.digits_str in ("2457", "2456", "2455")
+
+
+def test_back_to_the_clock_keeps_the_timer_and_it_still_rings(make_emu):
+    emu = boot(make_emu)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 10})
+    r = cmd(emu, {"command": "show", "screen": "clock"})
+    assert r["screen"] == "clock" and r["timer"]["state"] == "running"
+    t0 = emu.t
+    emu.run(11)
+    assert screen(emu) == "TimerScreen"  # takes the display when it runs out, as before
+    assert emu.beeps(since=t0)
+    assert status(emu)["timer"]["state"] == "finished"
+
+
+def test_pause_resume_and_stop(make_emu):
+    emu = boot(make_emu)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 60})
+    emu.run(5)
+    r = cmd(emu, {"command": "timer", "action": "pause"})
+    left = r["timer"]["seconds"]
+    assert r["timer"]["state"] == "paused"
+    shown = emu.display.digits_str
+    emu.run(10)
+    assert status(emu)["timer"] == {"state": "paused", "seconds": left}
+    assert emu.display.digits_str == shown
+    r = cmd(emu, {"command": "timer", "action": "resume"})
+    assert r["timer"]["state"] == "running"
+    emu.run(3)
+    assert left - 4 <= status(emu)["timer"]["seconds"] <= left - 2
+    r = cmd(emu, {"command": "timer", "action": "stop"})
+    assert r["timer"]["state"] == "off" and r["screen"] == "clock"
+    t0 = emu.t
+    emu.run(70)
+    assert not emu.beeps(since=t0)
+    assert_alive(emu)
+
+
+def test_a_paused_timer_never_rings(make_emu):
+    emu = boot(make_emu)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 5})
+    cmd(emu, {"command": "timer", "action": "pause"})
+    cmd(emu, {"command": "show", "screen": "clock"})
+    t0 = emu.t
+    emu.run(20)
+    assert not emu.beeps(since=t0) and screen(emu) == "ClockScreen"
+
+
+def test_stopwatch_from_the_page_keeps_running_behind_the_clock(make_emu):
+    emu = boot(make_emu)
+    assert status(emu)["stopwatch"]["state"] == "off"
+    r = cmd(emu, {"command": "stopwatch", "action": "start"})
+    assert r["screen"] == "stopwatch" and r["stopwatch"]["state"] == "running"
+    cmd(emu, {"command": "show", "screen": "clock"})
+    emu.run(10)
+    sw = status(emu)["stopwatch"]
+    assert sw["state"] == "running" and 9 <= sw["seconds"] <= 11
+    r = cmd(emu, {"command": "stopwatch", "action": "stop"})
+    stopped = r["stopwatch"]["seconds"]
+    emu.run(5)
+    assert status(emu)["stopwatch"] == {"state": "stopped", "seconds": stopped}
+    r = cmd(emu, {"command": "stopwatch", "action": "reset"})
+    assert r["stopwatch"] == {"state": "stopped", "seconds": 0}
+    assert emu.display.digits_str == "0000"
+
+
+def test_the_clock_buttons_keep_the_stopwatch_too(make_emu):
+    emu = boot(make_emu)
+    emu.press("DOWN")       # stopwatch: the first visit starts it from 0
+    emu.run(5)
+    emu.press("BOTTOM")     # back to the clock
+    emu.run(5)
+    assert screen(emu) == "ClockScreen"
+    emu.press("DOWN")       # back to the stopwatch: still running, not reset
+    emu.run(0.3)
+    assert screen(emu) == "StopwatchScreen"
+    assert 9 <= int(emu.display.digits_str[2:]) <= 11
+
+
+@pytest.mark.parametrize("data", [
+    {"command": "timer", "action": "start", "seconds": 0},
+    {"command": "timer", "action": "start", "seconds": "25"},
+    {"command": "timer", "action": "start", "seconds": 100 * 3600},
+    {"command": "timer", "action": "explode"},
+    {"command": "stopwatch", "action": "lap"},
+    {"command": "show", "screen": "menu"},
+    {"command": "show", "screen": "timer"},   # no timer set
+])
+def test_bad_requests_are_refused_and_change_nothing(make_emu, data):
+    emu = boot(make_emu)
+    r = cmd(emu, data)
+    assert not r["ok"] and r["error"]
+    assert screen(emu) == "ClockScreen"
+    assert_alive(emu)

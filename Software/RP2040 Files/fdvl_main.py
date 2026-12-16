@@ -39,6 +39,13 @@ objects = {}
 def print_error(e):
     print("".join(traceback.format_exception(e)))
 
+def circuitpython_version():
+    try:
+        import os
+        return os.uname().release
+    except Exception:
+        return None
+
 def add_test_commands(settings_manager, button_handler, screen_handler, display, rtc, ticker=None, buzzer=None,
                       updater=None):
     """
@@ -72,7 +79,14 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             # for measuring RTC drift: 1 Hz ticks counted and ms since the last one
             "tick": None if ticker is None else ticker.tick,
             "since_tick_ms": None if ticker is None or ticker.last_edge_ms is None else now_ms() - ticker.last_edge_ms,
+            "timer": screen_by_name("timer").state(),          # also while the clock shows the time
+            "stopwatch": screen_by_name("stopwatch").state(),
         }
+
+    def screen_by_name(name):
+        for s in screen_handler.screens:
+            if s.NAME == name:
+                return s
 
     def test_display(data):
         brightness = data.get("brightness")
@@ -161,6 +175,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             "store": None if settings_manager.store is None else settings_manager.store.info(),
             "usb_console": usb_console_on(),  # the REPL port is there (developer option or button at start-up)
             "version": VERSION,
+            "circuitpython": circuitpython_version(),
             "firmware": None if updater is None else updater.info(),  # which copy runs, last update
         }
 
@@ -252,6 +267,9 @@ def main(slot=""):
     objects.update(store=store, rtc=rtc, light_sensor=light_sensor, buzzer=buzzer, ticker=ticker, display=display,
                    settings_manager=settings_manager, screen_handler=screen_handler,
                    button_handler=button_handler)
+
+    from fdvl_control import add_control_commands
+    add_control_commands(settings_manager, screen_handler, clock_screen, timer_screen, stopwatch_screen)
 
     from fdvl_update import Updater
     updater = Updater(store, slot, VERSION, events)
