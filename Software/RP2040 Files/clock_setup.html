@@ -62,12 +62,20 @@
       width: auto;
     }
 
+    /* Buttons get their own colors: the browser's default button color differs between
+       computers (white on some Windows setups, which made the buttons invisible on the page). */
+    :root {
+      color-scheme: light;
+    }
+
     button {
       width: 100%;
       margin-top: 1.5rem;
 
-      border: none;
+      border: 1px solid #c8ccd2;
       border-radius: 10px;
+      background-color: #e9ecf0;
+      color: #111;
 
       padding: 0.9rem;
 
@@ -75,6 +83,22 @@
       font-weight: 600;
 
       cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      background-color: #dde1e7;
+      border-color: #aab0b8;
+    }
+
+    button:active:not(:disabled) {
+      background-color: #cfd4db;
+    }
+
+    button:disabled {
+      background-color: #f4f5f7;
+      border-color: #e3e5e8;
+      color: #b0b4ba;
+      cursor: default;
     }
 
     #connectButton {
