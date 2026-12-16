@@ -202,6 +202,13 @@
       margin: 0.3rem 0;
     }
 
+    .small-button {
+      width: auto;
+      margin: 0 0.6rem 0 auto;
+      padding: 0.3rem 0.8rem;
+      font-size: 0.9rem;
+    }
+
     .alert {
       background: #e8f0fe;
       border: 2px solid #1a73e8;
@@ -330,6 +337,15 @@
             <span class="swatch"></span>
           </label>
         </div>
+        <div class="setting-row">
+          <label for="chime_wake">Quiet beep at the wake-up time<span class="hint" data-text="A short, soft rising chime when the wake-up fill is complete. Only while the wake-up display is on, and only once a day."></span></label>
+          <button type="button" class="small-button" data-chime="wake">Play</button>
+          <input type="checkbox" id="chime_wake">
+        </div>
+        <div class="setting-row">
+          <label for="chime_volume">Beep volume (1 = softest, 10 = loudest)<span class="hint" data-text="For both quiet beeps. Use Play to try a volume before you save."></span></label>
+          <input type="number" id="chime_volume" min="1" max="10" step="1">
+        </div>
       </details>
 
       <details open>
@@ -342,6 +358,11 @@
         <div class="setting-row">
           <label for="bedtime_window_minutes">Fill time before the night (minutes)</label>
           <input type="number" id="bedtime_window_minutes">
+        </div>
+        <div class="setting-row">
+          <label for="chime_bedtime">Quiet beep when the bedtime fill starts<span class="hint" data-text="A short, soft falling chime when the bedtime fill begins. Only while the bedtime display is on, and only once a day. The volume is set under Wake-up."></span></label>
+          <button type="button" class="small-button" data-chime="bedtime">Play</button>
+          <input type="checkbox" id="chime_bedtime">
         </div>
       </details>
 
@@ -647,6 +668,13 @@
     document.getElementById("eventsButton").addEventListener("click", showEvents);
     document.getElementById("downloadButton").addEventListener("click", downloadDiagnostics);
     document.getElementById("logging_enabled").addEventListener("change", updateLogging);
+    document.querySelectorAll("[data-chime]").forEach(b => b.addEventListener("click", async () => {
+      if (!writer) return;
+      const volume = Math.max(1, Math.min(10, parseInt(document.getElementById("chime_volume").value) || 3));
+      const r = await request({ command: "test_chime", which: b.dataset.chime, volume });
+      if (!r) alert("No answer from the clock. Is the clock firmware up to date?");
+      else if (!r.ok) alert("The clock reported a problem: " + (r.error || "unknown error"));
+    }));
 
     function showConnectError(text, buttonText) {
       const el = document.getElementById("connectError");
@@ -859,7 +887,8 @@
                         "current_limit_pc_ma", "current_limit_charger_ma", "keep_color_when_dim",
                         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled",
                         "bedtime_enabled", "bedtime_window_minutes", "auto_brightness", "brightness_offset",
-                        "temp_color_enabled", "temp_color_neutral", "temp_color_span", "developer_mode"]) {
+                        "temp_color_enabled", "temp_color_neutral", "temp_color_span", "developer_mode",
+                        "chime_wake", "chime_bedtime", "chime_volume"]) {
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
@@ -889,9 +918,9 @@
         "dst_mode",
         "min_brightness", "current_limit_pc_ma", "current_limit_charger_ma",
         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "bedtime_window_minutes",
-        "brightness_offset", "temp_color_neutral", "temp_color_span"
+        "brightness_offset", "temp_color_neutral", "temp_color_span", "chime_volume"
       ];
-      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled", "developer_mode"];
+      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled", "developer_mode", "chime_wake", "chime_bedtime"];
       const settings = {};
       const known = id => !lastSettings || id in lastSettings;  // send only what the firmware knows
 

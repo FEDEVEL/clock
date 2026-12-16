@@ -121,6 +121,10 @@ class Settings:
         self.temp_color_enabled = _flag(json, "temp_color_enabled", False)
         self.temp_color_neutral = _number(json, "temp_color_neutral", 21, 10, 30)
         self.temp_color_span = _number(json, "temp_color_span", 4, 1, 10)
+        # Quiet chimes (fdvl_chime): when the wake bar is full / when the bedtime bar starts; volume 1-10
+        self.chime_wake = _flag(json, "chime_wake", False)
+        self.chime_bedtime = _flag(json, "chime_bedtime", False)
+        self.chime_volume = _number(json, "chime_volume", 3, 1, 10, True)
 
         # Used by the setup page / logs only
         self.auto_time_sync = _flag(json, "auto_time_sync", True)
@@ -180,6 +184,9 @@ class Settings:
             "temp_color_enabled": self.temp_color_enabled,
             "temp_color_neutral": self.temp_color_neutral,
             "temp_color_span": self.temp_color_span,
+            "chime_wake": self.chime_wake,
+            "chime_bedtime": self.chime_bedtime,
+            "chime_volume": self.chime_volume,
 
             "auto_time_sync": self.auto_time_sync,
             "logging_enabled": self.logging_enabled,
@@ -218,6 +225,7 @@ class SettingsManager:
         self.loaded_settings = Settings({})
         self.defaults = self.loaded_settings.to_dict()
         self.extra_commands = {}  # name -> function(data dict) returning a dict for the reply
+        self.chimes = None  # fdvl_chime.Chimes, set by code.py
         self.restart_requested = False  # set when a setting needs a restart (code.py restarts the clock)
 
     def add_command(self, name: str, handler):
@@ -275,6 +283,8 @@ class SettingsManager:
         ls.auto_offset = s.brightness_offset
         self.display.update_settings(s)
         self.rtc.update_settings(s.dst_mode)
+        if self.chimes is not None:
+            self.chimes.apply(s)
 
     @staticmethod
     def _time_from(data):

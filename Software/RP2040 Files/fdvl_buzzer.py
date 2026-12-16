@@ -20,6 +20,10 @@ class Buzzer:
 
         self.frequency = frequency
         self.test_until = None  # test tone (test_buzzer command): ms when it ends
+        self.melody = None      # chime: [(frequency or 0 for a pause, ms), ...] (see play())
+        self.melody_duty = 0
+        self.melody_index = 0
+        self.melody_note_end = 0
 
         self.alarm_beep_duration = 0.5
         self.alarm_stop_duration = 0.5
@@ -55,7 +59,39 @@ class Buzzer:
             self.test_until = None
             self.set_frequency(self.frequency)
 
+    def play(self, notes, duty):
+        """A short melody, e.g. a quiet chime: notes = [(frequency or 0 for a pause, ms), ...], played at
+        `duty` (0-0.5: the piezo is loudest at 0.5, much quieter at a few %). Ignored while the alarm or a test sounds."""
+        if self.buzzing or self.test_until is not None or not notes:
+            return
+        self.melody = list(notes)
+        self.melody_duty = int(max(0.0, min(0.5, duty)) * 65535)
+        self.melody_index = -1
+        self.melody_note_end = now_ms()
+        self._next_note()
+
+    def _next_note(self):
+        self.melody_index += 1
+        if self.melody_index >= len(self.melody):
+            self.melody = None
+            self.set_frequency(self.frequency)  # back to the alarm's frequency, silent
+            return
+        freq, ms = self.melody[self.melody_index]
+        if freq:
+            if freq != self.buzzer.frequency:
+                normal = self.frequency
+                self.set_frequency(freq)
+                self.frequency = normal
+            self.buzzer.duty_cycle = self.melody_duty
+        else:
+            self.buzzer.duty_cycle = 0
+        self.melody_note_end += ms
+
     def update(self):
+        if self.melody is not None:
+            if now_ms() - self.melody_note_end >= 0:
+                self._next_note()
+            return
         if self.test_until is not None:
             if now_ms() - self.test_until >= 0:
                 self.stop_test()
@@ -84,6 +120,9 @@ class Buzzer:
         """
         if self.buzzing or buzzes <= 0:
             return
+        if self.melody is not None:  # the timer alarm wins over a chime
+            self.melody = None
+            self.set_frequency(self.frequency)
 
         self.buzz_start = now_ms()
         self.pattern_ms = [int(d * 1000) for d in interval] * buzzes

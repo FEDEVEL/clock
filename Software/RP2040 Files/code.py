@@ -16,6 +16,7 @@ from fdvl_buzzer import Buzzer
 from fdvl_settings_manager import SettingsManager
 from fdvl_events import EventLog, log_boot
 from fdvl_store import open_store
+from fdvl_chime import Chimes
 try:
     import supervisor
 except ImportError:
@@ -125,6 +126,17 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
         buzzer.test_tone(int(f), float(duty), float(sec))
         return {"frequency": int(f), "duty": duty, "seconds": sec}
 
+    def test_chime(data):
+        """{"which": "wake" or "bedtime", "volume": 1-10 (default: the setting)} plays that chime once."""
+        which = data.get("which", "wake")
+        if which not in ("wake", "bedtime"):
+            raise ValueError("which must be wake or bedtime")
+        volume = data.get("volume")
+        if volume is not None and (isinstance(volume, bool) or not isinstance(volume, int) or not 1 <= volume <= 10):
+            raise ValueError("volume must be 1-10")
+        settings_manager.chimes.play(which, volume)
+        return {"which": which, "volume": volume or settings_manager.chimes.volume}
+
     def usb_console_on():
         try:
             import usb_cdc
@@ -158,6 +170,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
     settings_manager.add_command("get_info", get_info)
     settings_manager.add_command("test_leds", test_leds)
     settings_manager.add_command("test_buzzer", test_buzzer)
+    settings_manager.add_command("test_chime", test_chime)
     settings_manager.add_command("get_events", get_events)
     settings_manager.add_command("clear_events", clear_events)
     settings_manager.add_command("button", button)
@@ -178,6 +191,8 @@ def main():
     # Initialize relevant classes
     settings_manager = SettingsManager(rtc, display, buzzer, light_sensor)
     settings_manager.store = store
+    chimes = Chimes(buzzer, display)
+    settings_manager.chimes = chimes
     settings_manager.load_settings()
 
     # Show the time right away: the LEDs stay dark from power-on until the first
@@ -290,6 +305,10 @@ def main():
             rtc.write_heartbeat(display.current_ma, display.pixels1.brightness)
         if new_second and ticker.tick % 10 == 0:
             update_room_temp(now, ticker.tick % 30 == 0)
+        if new_second:
+            which = chimes.update(rtc.get_adjusted_time())
+            if which:
+                events.add("chime", which=which)
         buzzer.update()
         button_handler.update()
 
@@ -321,6 +340,14 @@ def main():
 
 try:
     main()
+except KeyboardInterrupt:
+    # Ctrl-C on the console (a person, or a tool about to copy files): the program stops and the
+    # REPL starts. Stop the watchdog too, or it resets the board ~8 s later, maybe during a file write.
+    try:
+        microcontroller.watchdog.deinit()
+    except Exception:
+        pass
+    raise
 except Exception as e:
     # Something failed during start-up (or the loop gave up): show it on the
     # console, then restart so the clock comes back by itself.
