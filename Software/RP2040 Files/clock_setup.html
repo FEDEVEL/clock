@@ -335,6 +335,12 @@
 
       <details open>
         <summary>Colors</summary>
+        <div class="setting-row">
+          <label for="theme">Theme<span class="hint" data-text="Picks matching day, night, wake-up and timer colors in one go. You can still change each color afterwards; then the theme shows Custom. Save Settings sends them to the clock."></span></label>
+          <select id="theme">
+            <option value="custom">Custom</option>
+          </select>
+        </div>
         <div class="color-row">
           <label>Day color<span class="hint" data-text="The color of the time during the day."></span></label>
           <label class="color-picker">
@@ -653,6 +659,46 @@
     const COLOR_IDS = ["display_default_color", "display_positive_color", "display_negative_color",
                        "display_stopwatch_color", "display_night_color", "wake_color"];
 
+    // Color themes (LED values, checked by eye on the clock 2026-12-16). Night colors are red/amber only.
+    const TIMER_COLORS = { display_positive_color: "0,120,40", display_negative_color: "255,15,10",
+                           display_stopwatch_color: "0,40,255" };
+    const THEMES = {
+      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,80,170", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      ocean:    { name: "Ocean (azure)", display_default_color: "0,50,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS },
+      lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS },
+      candle:   { name: "Candle (warm yellow)", display_default_color: "255,150,10", display_night_color: "255,25,0", wake_color: "255,110,10", ...TIMER_COLORS },
+      original: { name: "Original (green)", display_default_color: "50,100,25", display_night_color: "255,0,0", wake_color: "0,255,0",
+                  display_positive_color: "0,255,0", display_negative_color: "255,0,0", display_stopwatch_color: "0,0,255" },
+    };
+    const themeSelect = document.getElementById("theme");
+    for (const [key, t] of Object.entries(THEMES)) {
+      const o = document.createElement("option");
+      o.value = key;
+      o.textContent = t.name;
+      themeSelect.insertBefore(o, themeSelect.lastElementChild);  // Custom stays last
+    }
+
+    function currentTheme() {
+      for (const [key, t] of Object.entries(THEMES)) {
+        if (COLOR_IDS.every(id => hexToRgbString(document.getElementById(id).value) === t[id])) return key;
+      }
+      return "custom";
+    }
+
+    themeSelect.addEventListener("change", () => {
+      const t = THEMES[themeSelect.value];
+      if (!t) return;
+      for (const id of COLOR_IDS) {
+        const input = document.getElementById(id);
+        input.value = rgbStringToHex(t[id]);
+        input.dispatchEvent(new Event("input"));  // updates the swatch
+      }
+    });
+    COLOR_IDS.forEach(id => document.getElementById(id).addEventListener("input", () => {
+      themeSelect.value = currentTheme();
+    }));
+
     function bindColorPicker(id) {
       const input = document.getElementById(id);
       if (!input) return;
@@ -908,6 +954,7 @@
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
       COLOR_IDS.forEach(bindColorPicker);
+      themeSelect.value = currentTheme();
     }
 
     function hexToRgbString(hex) {
