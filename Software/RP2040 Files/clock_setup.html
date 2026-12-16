@@ -334,6 +334,65 @@
       </details>
 
       <details open>
+        <summary>Colors</summary>
+        <div class="color-row">
+          <label>Day color<span class="hint" data-text="The color of the time during the day."></span></label>
+          <label class="color-picker">
+            <input type="color" id="display_default_color">
+            <span class="swatch"></span>
+          </label>
+        </div>
+        <div class="color-row">
+          <label>Night color<span class="hint" data-text="The color of the time at night (see Night time), and the &quot;still sleeping&quot; color of the wake-up display. Red is the least disturbing for sleep."></span></label>
+          <label class="color-picker">
+            <input type="color" id="display_night_color">
+            <span class="swatch"></span>
+          </label>
+        </div>
+      </details>
+
+      <details open>
+        <summary>Brightness</summary>
+        <div class="setting-row">
+          <label for="auto_brightness">Automatic brightness<span class="hint" data-text="The brightness follows the room light smoothly: bright in daylight, very dim in a dark bedroom. When off, the three Brightness levels (Advanced) are used."></span></label>
+          <input type="checkbox" id="auto_brightness">
+        </div>
+        <div class="setting-row">
+          <label for="brightness_offset">Darker / brighter<span class="hint" data-text="Shifts the automatic brightness in every light. Each step to the right is twice as bright, each step to the left half as bright."></span></label>
+          <span><span class="note">darker</span> <input type="range" min="-3" max="3" step="0.5" id="brightness_offset"> <span class="note">brighter</span></span>
+        </div>
+        <div class="setting-row">
+          <label for="min_brightness">Minimum brightness (0 - 1)<span class="hint" data-text="The clock never gets dimmer than this, even in a dark room. Raise it if the digits are too dim to read at night."></span></label>
+          <input type="number" step="0.005" min="0" max="1" id="min_brightness">
+        </div>
+      </details>
+
+      <details>
+        <summary>Night time</summary>
+        <p class="note">From the start to the end time the clock shows the night color (see Colors).</p>
+
+        <div class="setting-row">
+          <label>Start Hour</label>
+          <input type="number" id="night_color_hours_start">
+        </div>
+
+        <div class="setting-row">
+          <label>Start Minute</label>
+          <input type="number" id="night_color_minutes_start">
+        </div>
+
+        <div class="setting-row">
+          <label>End Hour</label>
+          <input type="number" id="night_color_hours_end">
+        </div>
+
+        <div class="setting-row">
+          <label>End Minute</label>
+          <input type="number" id="night_color_minutes_end">
+        </div>
+      </details>
+
+      <details open>
         <summary>Wake-up</summary>
         <p class="note">Before the wake-up time the lit segments slowly change from the night color to the wake-up color, from left to right. A short look tells how much time is left. At the wake-up time the whole clock shows the wake-up color.</p>
         <div class="setting-row">
@@ -418,54 +477,7 @@
         </div>
       </details>
 
-      <details>
-        <summary>Night</summary>
-        <p class="note">The night color is used from the start to the end time, and as the "still sleeping" color of the wake-up display.</p>
-        <div class="color-row">
-          <label>Night</label>
 
-          <label class="color-picker">
-            <input type="color" id="display_night_color">
-            <span class="swatch"></span>
-          </label>
-        </div>
-
-        <div class="setting-row">
-          <label>Start Hour</label>
-          <input type="number" id="night_color_hours_start">
-        </div>
-
-        <div class="setting-row">
-          <label>Start Minute</label>
-          <input type="number" id="night_color_minutes_start">
-        </div>
-
-        <div class="setting-row">
-          <label>End Hour</label>
-          <input type="number" id="night_color_hours_end">
-        </div>
-
-        <div class="setting-row">
-          <label>End Minute</label>
-          <input type="number" id="night_color_minutes_end">
-        </div>
-      </details>
-
-      <details open>
-        <summary>Brightness</summary>
-        <div class="setting-row">
-          <label for="auto_brightness">Automatic brightness<span class="hint" data-text="The brightness follows the room light smoothly: bright in daylight, very dim in a dark bedroom. When off, the three Brightness levels (Advanced) are used."></span></label>
-          <input type="checkbox" id="auto_brightness">
-        </div>
-        <div class="setting-row">
-          <label for="brightness_offset">Darker / brighter<span class="hint" data-text="Shifts the automatic brightness in every light. Each step to the right is twice as bright, each step to the left half as bright."></span></label>
-          <span><span class="note">darker</span> <input type="range" min="-3" max="3" step="0.5" id="brightness_offset"> <span class="note">brighter</span></span>
-        </div>
-        <div class="setting-row">
-          <label for="min_brightness">Minimum brightness (0 - 1)<span class="hint" data-text="The clock never gets dimmer than this, even in a dark room. Raise it if the digits are too dim to read at night."></span></label>
-          <input type="number" step="0.005" min="0" max="1" id="min_brightness">
-        </div>
-      </details>
 
       <details class="advanced" id="advanced">
         <summary>Advanced</summary>
@@ -508,19 +520,10 @@
 
 
       <details>
-        <summary>Colors</summary>
+        <summary>Timer and stopwatch colors</summary>
 
         <div class="color-row">
-          <label>Default</label>
-
-          <label class="color-picker">
-            <input type="color" id="display_default_color">
-            <span class="swatch"></span>
-          </label>
-        </div>
-
-        <div class="color-row">
-          <label>Positive</label>
+          <label>Timer running</label>
 
           <label class="color-picker">
             <input type="color" id="display_positive_color">
@@ -529,7 +532,7 @@
         </div>
 
         <div class="color-row">
-          <label>Negative</label>
+          <label>Timer over</label>
 
           <label class="color-picker">
             <input type="color" id="display_negative_color">
