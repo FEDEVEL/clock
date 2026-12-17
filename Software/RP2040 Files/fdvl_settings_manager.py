@@ -77,10 +77,12 @@ class Settings:
         self.dark_brightness = _number(json, "dark_brightness", 0.02, 0, 1)
         self.off_brightness = _number(json, "off_brightness", 0.01, 0, 1)
 
-        self.display_default_color = _color(json, "display_default_color", "50,100,25")
-        self.display_positive_color = _color(json, "display_positive_color", "0,180,255")  # cyan: green looked like the clock
-        self.display_negative_color = _color(json, "display_negative_color", "255,0,0")
-        self.display_stopwatch_color = _color(json, "display_stopwatch_color", "0,0,255")
+        # Feature colors are the same in every theme: timer green, stopwatch blue, overtime red (blinking).
+        # The clock's own color (Azure = sky blue by default) keeps away from them.
+        self.display_default_color = _color(json, "display_default_color", "0,190,255")
+        self.display_positive_color = _color(json, "display_positive_color", "0,120,40")
+        self.display_negative_color = _color(json, "display_negative_color", "255,15,10")
+        self.display_stopwatch_color = _color(json, "display_stopwatch_color", "0,40,255")
         self.display_night_color = _color(json, "display_night_color", "255,0,0")
 
         self.night_color_hours_start = _number(json, "night_color_hours_start", 22, 0, 23, True)

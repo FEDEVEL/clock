@@ -75,9 +75,25 @@ def hsv_to_rgb(h, s, v):
     return int(r + 0.5), int(g + 0.5), int(b + 0.5)
 
 
-def tint(rgb, room_c, neutral_c=22.0, span_c=2.0):
+KEEP_AWAY = 35.0   # the tinted clock color never comes closer than this (degrees of hue) to a reserved color
+
+
+def hue_of(rgb):
+    """Hue in degrees of a colored LED color, None for white/grey/off (no hue)."""
+    h, s, v = rgb_to_hsv(*rgb)
+    return h if s > 0.25 and v > 0 else None
+
+
+def _gap(a, b):
+    d = abs(a - b) % 360
+    return min(d, 360 - d)
+
+
+def tint(rgb, room_c, neutral_c=22.0, span_c=2.0, avoid=()):
     """The day color moved towards blue when the room is colder than neutral_c and towards
-    orange-red when warmer; fully at span_c degrees away. Brightness and saturation stay."""
+    orange-red when warmer; fully at span_c degrees away. Brightness and saturation stay.
+    avoid: hues (degrees) of the timer/stopwatch colors. The move stops before the clock
+    color comes within KEEP_AWAY of one of them, so the clock never looks like the timer."""
     if room_c is None:
         return rgb
     t = max(-1.0, min(1.0, (room_c - neutral_c) / span_c))
@@ -86,4 +102,12 @@ def tint(rgb, room_c, neutral_c=22.0, span_c=2.0):
         return rgb  # white/grey has no hue to move
     target = WARM_HUE if t > 0 else COLD_HUE
     diff = (target - h + 180) % 360 - 180   # shortest way round the color wheel
-    return hsv_to_rgb(h + diff * abs(t) * MAX_SHIFT, s, v)
+    shift = diff * abs(t) * MAX_SHIFT
+    step = 1.0 if shift > 0 else -1.0
+    moved = 0.0
+    while abs(moved) < abs(shift):  # walk 1 degree at a time; stop at a reserved color
+        nxt = moved + step if abs(moved + step) <= abs(shift) else shift
+        if any(_gap(h + nxt, a) < KEEP_AWAY and _gap(h + nxt, a) < _gap(h + moved, a) for a in avoid):
+            break
+        moved = nxt
+    return hsv_to_rgb(h + moved, s, v)

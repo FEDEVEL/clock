@@ -909,22 +909,19 @@
                        "display_stopwatch_color", "display_night_color", "wake_color"];
 
     // Color themes (LED values, checked by eye on the clock 2026-12-16). Night colors are red/amber only.
+    // Timer, stopwatch and overtime colors are the same in every theme, so you learn them once:
+    // timer green, stopwatch blue, overtime red (blinking). No theme's clock color is green or blue.
     const TIMER_COLORS = { display_positive_color: "0,120,40", display_negative_color: "255,15,10",
                            display_stopwatch_color: "0,40,255" };
     const THEMES = {
-      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS,
-                  display_stopwatch_color: "255,110,10" },  // a cool room tints the clock blue: blue stopwatch looked the same
-      ocean:    { name: "Ocean (blue)", display_default_color: "0,25,255", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS,
-                  display_stopwatch_color: "255,110,10" },  // blue stopwatch looked like the clock
-      sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS,
-                  display_negative_color: "150,0,255" },  // red overtime looked like the clock
-      lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS,
-                  display_stopwatch_color: "255,110,10" },  // a cool room tints the clock blue: blue stopwatch looked the same
+      lagoon:   { name: "Lagoon (deep teal)", display_default_color: "0,120,140", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      rose:     { name: "Rose (pink)", display_default_color: "255,0,120", display_night_color: "255,0,0", wake_color: "255,60,0", ...TIMER_COLORS },
+      sunset:   { name: "Sunset (coral)", display_default_color: "255,25,20", display_night_color: "255,0,0", wake_color: "255,90,0", ...TIMER_COLORS },
+      lavender: { name: "Lavender (violet)", display_default_color: "150,0,255", display_night_color: "255,0,0", wake_color: "255,10,60", ...TIMER_COLORS },
       orange:   { name: "Orange", display_default_color: "170,48,0", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
       candle:   { name: "Candle (warm yellow)", display_default_color: "255,150,10", display_night_color: "255,25,0", wake_color: "255,110,10", ...TIMER_COLORS },
       white:    { name: "White", display_default_color: "255,220,200", display_night_color: "255,0,0", wake_color: "255,110,10", ...TIMER_COLORS },
-      original: { name: "Azure (default)", display_default_color: "50,100,25", display_night_color: "255,0,0", wake_color: "0,255,0",
-                  display_positive_color: "0,180,255", display_negative_color: "255,0,0", display_stopwatch_color: "0,0,255" },  // green timer looked like the clock
+      original: { name: "Azure (default)", display_default_color: "0,190,255", display_night_color: "255,0,0", wake_color: "0,255,0", ...TIMER_COLORS },
     };
     const themeSelect = document.getElementById("theme");
     for (const [key, t] of Object.entries(THEMES)) {
@@ -1372,6 +1369,20 @@
 
     // Same as fdvl_roomtemp.tint() in the firmware: the day color's hue moves towards blue when the room
     // is colder than "normal", towards orange-red when warmer, fully at the "full change" distance.
+    // Hues of the timer and stopwatch colors set on the page (white/grey have none), as fdvl_roomtemp.hue_of()
+    function timerHues() {
+      const out = [];
+      for (const id of ["display_positive_color", "display_stopwatch_color"]) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const [r, g, b] = colorFieldValue(el).split(",").map(Number);
+        const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+        if (!mx || d / mx <= 0.25) continue;
+        out.push(mx === r ? ((60 * (g - b) / d) % 360 + 360) % 360 : mx === g ? 60 * (b - r) / d + 120 : 60 * (r - g) / d + 240);
+      }
+      return out;
+    }
+
     function tintLed(rgb, roomC, neutralC, spanC) {
       const t = Math.max(-1, Math.min(1, (roomC - neutralC) / spanC));
       const [r, g, b] = rgb;
@@ -1381,7 +1392,18 @@
       const sat = d / mx;
       const target = t > 0 ? 15 : 220;
       const diff = ((target - h + 180) % 360 + 360) % 360 - 180;
-      h = (((h + diff * Math.abs(t) * 0.6) % 360) + 360) % 360 / 60;
+      const shift = diff * Math.abs(t) * 0.6;
+      // keep away (35°) from the timer and stopwatch colors, like the firmware
+      const gap = (x, y) => { const q = Math.abs(x - y) % 360; return Math.min(q, 360 - q); };
+      const avoid = timerHues();
+      const step = shift > 0 ? 1 : -1;
+      let moved = 0;
+      while (Math.abs(moved) < Math.abs(shift)) {
+        const nxt = Math.abs(moved + step) <= Math.abs(shift) ? moved + step : shift;
+        if (avoid.some(a => gap(h + nxt, a) < 35 && gap(h + nxt, a) < gap(h + moved, a))) break;
+        moved = nxt;
+      }
+      h = (((h + moved) % 360) + 360) % 360 / 60;
       const i = Math.floor(h), f = h - i;
       const p = mx * (1 - sat), q = mx * (1 - sat * f), u = mx * (1 - sat * (1 - f));
       return [[mx, u, p], [q, mx, p], [p, mx, u], [p, q, mx], [u, p, mx], [mx, p, q]][i % 6].map(x => Math.round(x));

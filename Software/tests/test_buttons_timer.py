@@ -91,9 +91,21 @@ def test_timer_runs_out_beeps_and_goes_negative(make_emu):
     t0 = emu.t
     emu.run(8)
     assert emu.beeps(since=t0), "no beep when the timer reached zero"
-    assert emu.display.color == RED
+    assert emu.display.color in (RED, (63, 0, 0))   # overtime blinks bright / dim
     assert emu.display.digits_str in ("-002", "-003", "-004")
     assert_alive(emu)
+
+
+def test_overtime_blinks_bright_and_dim(make_emu):
+    emu = boot(make_emu)
+    emu.press("UP")
+    emu.run(0.5)
+    emu.run(8)
+    seen = set()
+    for _ in range(6):
+        emu.run(0.5)
+        seen.add(emu.display.color)
+    assert seen == {RED, (63, 0, 0)}
 
 
 def test_timer_in_background_takes_focus_and_beeps(make_emu):

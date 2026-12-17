@@ -87,7 +87,8 @@ def status(emu):
 @pytest.mark.parametrize("rtc_c, colder", [(15, True), (30, False)])
 def test_clock_tints_day_color(make_emu, rtc_c, colder):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), uptime=3600,
-                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210"))
+                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210",
+                                     display_stopwatch_color="255,110,10"))  # blue would stop the cold tint
     emu.hw.rtc.regs[0x1A], emu.hw.rtc.regs[0x1B] = rtc_c, 0
     emu.run(2)
     assert emu.display.color == (120, 0, 210)      # no estimate yet
@@ -102,7 +103,8 @@ def test_clock_tints_day_color(make_emu, rtc_c, colder):
 
 
 def test_off_by_default(make_emu):
-    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings(display_default_color="120,0,210"))
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings(display_default_color="120,0,210",
+                                     display_stopwatch_color="255,110,10"))  # blue would stop the cold tint
     emu.hw.rtc.regs[0x1A] = 15
     emu.run(35)
     assert emu.display.color == (120, 0, 210)
@@ -118,8 +120,24 @@ def test_night_color_is_not_tinted(make_emu):
 
 def test_color_waits_until_the_estimate_settled(make_emu):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0),
-                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210"))
+                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210",
+                                     display_stopwatch_color="255,110,10"))  # blue would stop the cold tint
     emu.hw.rtc.regs[0x1A] = 15
     emu.run(35)
     assert status(emu)["room_temp"] is not None
     assert emu.display.color == (120, 0, 210)      # just started: estimate shown, color not changed yet
+
+
+def test_tint_keeps_away_from_timer_and_stopwatch_colors():
+    """Lagoon teal in a warm room goes towards red the short way, through green: it stops before the
+    timer green. Lavender in a cold room stops before the stopwatch blue. Without them it goes on."""
+    m = rt()
+    green, blue = m.hue_of((0, 120, 40)), m.hue_of((0, 40, 255))
+    gap = lambda a, b: min(abs(a - b) % 360, 360 - abs(a - b) % 360)
+    for day, room in (((0, 120, 140), 30), ((150, 0, 255), 10), ((0, 190, 255), 10), ((0, 190, 255), 30)):
+        h = m.hue_of(m.tint(day, room, 22, 2, (green, blue)))
+        assert gap(h, green) >= m.KEEP_AWAY - 1 and gap(h, blue) >= m.KEEP_AWAY - 1, (day, room, h)
+    assert m.tint((0, 120, 140), 30, 22, 2, (green, blue)) != (0, 120, 140)  # it still moves
+    stopped = m.hue_of(m.tint((0, 120, 140), 30, 22, 2, (green, blue)))
+    free = m.hue_of(m.tint((0, 120, 140), 30, 22, 2))
+    assert free < green < stopped                                             # without: it goes past green

@@ -211,9 +211,14 @@ class Display:
         """New room temperature estimate (°C or None): recompute the day color."""
         self.room_c = room_c
         if self.TEMP_COLOR and room_c is not None:
-            from fdvl_roomtemp import tint
+            from fdvl_roomtemp import tint, hue_of
+            avoid = []
+            for c in (self.TIMER_POSITIVE_COLOR, self.STOPWATCH_COLOR):  # the clock must not look like these
+                h = hue_of((c.r, c.g, c.b))
+                if h is not None:
+                    avoid.append(h)
             r, g, b = tint((self.DEFAULT_COLOR.r, self.DEFAULT_COLOR.g, self.DEFAULT_COLOR.b),
-                           room_c, self.TEMP_NEUTRAL_C, self.TEMP_SPAN_C)
+                           room_c, self.TEMP_NEUTRAL_C, self.TEMP_SPAN_C, avoid)
             self.day_color = ColorSettings(r=r, g=g, b=b)
         else:
             self.day_color = self.DEFAULT_COLOR
