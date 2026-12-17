@@ -62,8 +62,9 @@ const JOBS = {
   seconds: "Seconds",
   rotate: "Date, temperature, seconds in turn",
 };
-// Slovak weekday letters: all of them can be drawn on 7 segments (English Mon/Wed can't)
-const WEEKDAYS = ["nE", "Po", "Ut", "St", "St", "Pi", "So"];
+// Slovak weekdays on 7 segments (English Mon/Wed can't be drawn). Š can't be drawn either, so
+// Streda is "Sr" (as in Croatian/Serbian "srijeda") and Štvrtok keeps "St".
+const WEEKDAYS = ["nE", "Po", "Ut", "Sr", "St", "Pi", "So"];
 
 const clocks = [];   // {port, writer, id, name, job, waiting:{cmd:[resolve]}, status, statusAt, el}
 
