@@ -94,6 +94,36 @@
       background-color: #cfd4db;
     }
 
+    /* Save stays at the bottom of the window while Settings is open, and turns blue when
+       something on the page differs from what is saved on the clock. */
+    .save-bar {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+      background: white;
+      padding: 0.2rem 0 0.8rem;
+    }
+
+    .save-bar button {
+      margin-top: 0.8rem;
+    }
+
+    button.save-dirty,
+    button.save-dirty:hover:not(:disabled) {
+      background-color: #2563eb;
+      border-color: #1d4ed8;
+      color: white;
+    }
+
+    button.save-dirty:active:not(:disabled) {
+      background-color: #1d4ed8;
+    }
+
+    .summary-value.unsaved {
+      color: #2563eb;
+      font-weight: 600;
+    }
+
     button:disabled {
       background-color: #f4f5f7;
       border-color: #e3e5e8;
@@ -426,6 +456,44 @@
     .hint:hover::after {
       opacity: 1;
     }
+
+    /* Dark theme: follows the computer's light/dark setting. Every color is set here
+       explicitly, like the light buttons above, so no browser default shows through. */
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; }
+      body { background: #0f1115; color: #e4e6ea; }
+      .modal { background: #1b1e24; box-shadow: 0 8px 30px rgba(0,0,0,0.5); }
+      .save-bar { background: #1b1e24; }
+
+      input, select {
+        background-color: #262a31;
+        color: #e4e6ea;
+        border-color: #3a3f48;
+      }
+
+      button { background-color: #2c313a; border-color: #454b56; color: #eef0f3; }
+      button:hover:not(:disabled) { background-color: #363c46; border-color: #5a616d; }
+      button:active:not(:disabled) { background-color: #414854; }
+      button:disabled { background-color: #22252b; border-color: #2e3239; color: #6b717b; }
+      button.save-dirty,
+      button.save-dirty:hover:not(:disabled) { background-color: #2563eb; border-color: #3b82f6; color: white; }
+      button.save-dirty:active:not(:disabled) { background-color: #1d4ed8; }
+      .summary-value.unsaved { color: #6ea2ff; }
+
+      details, details.advanced, .subhead { border-color: #343943; }
+      details.part { border-color: #4a505b; }
+      .setting-row label { color: #e4e6ea; }
+      .note, .summary-value, .temp-bar-labels { color: #a3a9b3; }
+      .subhead { color: #c3c8d0; }
+      .control-state { color: #eef0f3; }
+      .hint, .hint::before { color: #a3a9b3; border-color: #a3a9b3; }
+      .hint::after { background: #e4e6ea; color: #111; }
+      .color-picker .swatch { border-color: #4a505b; }
+      .temp-bar { border-color: #4a505b; }
+      .temp-marker { background: #fff; border-color: #000; }
+      .alert { background: #14243f; border-color: #4f8cf0; color: #bcd3ff; }
+      #eventList { background: #12151a; }
+    }
   </style>
 </head>
 <body>
@@ -474,7 +542,7 @@
     </details>
 
     <details class="part" id="settingsSection">
-    <summary>Settings</summary>
+    <summary>Settings <span class="summary-value unsaved hidden" id="unsavedNote">not saved yet</span></summary>
     <form id="settingsForm">
 
       <details>
@@ -804,9 +872,9 @@
 
       </details>
 
-      <button type="button" id="sendButton">
-        Save Settings
-      </button>
+      <div class="save-bar">
+        <button type="button" id="sendButton">Save Settings</button>
+      </div>
     </form>
     </details>
 
@@ -1271,6 +1339,7 @@
       COLOR_IDS.forEach(bindColorPicker);
       themeSelect.value = currentTheme();
       updateSummaries();
+      refreshSaveState();
     }
 
     // The title of every section shows its current value, so the page reads as a short overview
@@ -1433,6 +1502,25 @@
       return settings;
     }
 
+    // Unsaved changes: anything the page would send that differs from what the clock has.
+    function unsavedChanges() {
+      if (!writer || !lastSettings) return false;
+      const now = collectSettings();
+      return Object.keys(now).some(k => k in lastSettings && String(now[k]) !== String(lastSettings[k]));
+    }
+    function refreshSaveState() {
+      const dirty = unsavedChanges();
+      const b = document.getElementById("sendButton");
+      b.classList.toggle("save-dirty", dirty);
+      b.textContent = dirty ? "Save Settings \u2014 not saved yet" : "Save Settings";
+      document.getElementById("unsavedNote").classList.toggle("hidden", !dirty);
+    }
+    document.getElementById("settingsForm").addEventListener("input", refreshSaveState);
+    document.getElementById("settingsForm").addEventListener("change", refreshSaveState);
+    window.addEventListener("beforeunload", e => {
+      if (unsavedChanges()) { e.preventDefault(); e.returnValue = ""; }  // the browser asks "Leave site?"
+    });
+
     async function sendSettings() {
       if (!writer) {
         alert("Please connect first.");
@@ -1446,6 +1534,7 @@
       await send(settings);
       lastSettings = Object.assign({}, lastSettings, settings);
       updateLogging();
+      refreshSaveState();
     }
 
     // ---------------------------------------------------------------- time zone
