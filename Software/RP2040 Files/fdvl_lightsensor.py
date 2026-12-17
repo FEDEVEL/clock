@@ -14,8 +14,9 @@ def pullup_from_readings(plain, pulled):
     """Which pull-up is fitted (10 or 100 kOhm), from a reading without and with the RP2040's internal
     pull-up (~30-80 kOhm) switched on. (65535/v - 1) is proportional to the total pull-up, so the ratio
     does not depend on the light: ~0.75-0.9 with 10k, ~0.2-0.45 with 100k. None = can't tell (too dark
-    or too bright to measure the change)."""
-    if not 1500 < plain < 64500 or pulled <= plain:
+    or too bright to measure the change). Above ~60000 (a dark room: the LDR in the megaohms) the ADC
+    can't follow the source any more: board 2 in the dark read 63177 / 63973 = ratio 0.65 with 100k."""
+    if not 1500 < plain < 60000 or pulled <= plain:
         return None
     ratio = (65535 / pulled - 1) / (65535 / plain - 1)
     return 100 if ratio < 0.6 else 10

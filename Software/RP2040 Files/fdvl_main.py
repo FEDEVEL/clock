@@ -334,6 +334,10 @@ def main(slot=""):
             rtc.write_heartbeat(display.current_ma, display.pixels1.brightness)
         if new_second and ticker.tick % 10 == 0:
             update_room_temp(now, ticker.tick % 30 == 0)
+        if new_second and ticker.tick % 60 == 30 and light_sensor.detected_kohm is None:
+            # started in a dark room: the pull-up couldn't be told yet, so try again once a minute
+            if light_sensor.detect_pullup() is not None:
+                settings_manager.apply_settings()
         if new_second:
             which = chimes.update(rtc.get_adjusted_time())
             if which:

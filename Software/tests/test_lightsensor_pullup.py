@@ -28,13 +28,15 @@ def test_pullup_is_told_apart_in_any_light(fitted, ldr_k, internal_k):
     pulled = reading(fitted * internal_k / (fitted + internal_k), ldr_k)
     got = m.pullup_from_readings(plain, pulled)
     assert got in (fitted, None)
-    if 3000 < plain < 64000:
+    if 3000 < plain < 60000:
         assert got == fitted
 
 
 def test_measured_on_the_real_clock():
     # 2026-12-13, 100k fitted, office light: 35912 plain, 55406 with the internal pull-up
     assert lightsensor().pullup_from_readings(35912, 55406) == 100
+    # 2026-12-17, board 2 (100k) in a dark room on CircuitPython 10.3.2: read as 10k before; now "can't tell"
+    assert lightsensor().pullup_from_readings(63177, 63973) is None
 
 
 def test_thresholds_follow_the_fitted_resistor():
