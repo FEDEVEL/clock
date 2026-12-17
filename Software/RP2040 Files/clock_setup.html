@@ -1332,7 +1332,8 @@
       document.getElementById("wake_time").disabled = !known("wake_hour");
       // the room color fields arrived in °C: show them in the clock's unit (older firmware: guess from the browser)
       tempF = false;
-      setTempUnit(known("temp_fahrenheit") ? settings.temp_fahrenheit === true : navigator.language === "en-US");
+      // °C unless °F was chosen and saved: the browser's language says nothing about it (English and °C is common)
+      setTempUnit(known("temp_fahrenheit") && settings.temp_fahrenheit === true);
       COLOR_IDS.forEach(bindColorPicker);
       themeSelect.value = currentTheme();
       updateSummaries();
