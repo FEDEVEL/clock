@@ -22,6 +22,7 @@ Layout: MAGIC (4 bytes), then records, each
          E: one event (JSON object)
          C: the event log was cleared
          U: firmware update state (JSON object, see fdvl_update); kept by every rewrite
+         H: what the clock found out about its own hardware, e.g. {"ldr_kohm": 100}; kept by every rewrite
 A length of 0xFFFF (erased flash) is where the free space starts.
 The old files are only read: on the first start with this firmware, or if the stored data was lost.
 """
@@ -30,7 +31,7 @@ from binascii import crc32
 
 MAGIC = b"FDS1"
 HEADER = 7
-SETTINGS, TIMEZONE, EVENT, CLEARED, UPDATE = 83, 90, 69, 67, 85  # "S", "Z", "E", "C", "U"
+SETTINGS, TIMEZONE, EVENT, CLEARED, UPDATE, HARDWARE = 83, 90, 69, 67, 85, 72  # "S", "Z", "E", "C", "U", "H"
 MAX_EVENTS = 50     # kept in RAM; as many of the newest as fit stay in the flash
 KEEP_FREE = 1200    # bytes left free after a rewrite, for the next records
 MAX_RECORD = 1800   # settings and time zone tables must stay well below the 4 KB
@@ -49,6 +50,7 @@ class Store:
         self.settings = None    # dict of the stored settings, None = nothing stored
         self.tz = None          # time zone table as JSON text, "" = no table, None = nothing stored
         self.update = None      # firmware update state (dict), None = nothing stored
+        self.hw = {}            # hardware found out by the clock (dict)
         self.events = []        # event JSON lines, oldest first
         self.end = None         # where the next record goes; None = rewrite the log first
         self.damaged = 0        # records whose CRC failed (a write cut short)
@@ -106,6 +108,10 @@ class Store:
             value = json.loads(text)
             if isinstance(value, dict):
                 self.update = value
+        elif kind == HARDWARE:
+            value = json.loads(text)
+            if isinstance(value, dict):
+                self.hw = value
 
     # ------------------------------------------------------------ writing
     def set_settings(self, values):
@@ -128,6 +134,14 @@ class Store:
             raise ValueError("update state too large to store")
         self.update = values
         self._add(UPDATE, text)
+
+    def set_hw(self, key, value):
+        """Remember one hardware fact; writes only when it changed (so almost never)."""
+        if self.hw.get(key) == value:
+            return
+        self.hw = dict(self.hw)
+        self.hw[key] = value
+        self._add(HARDWARE, json.dumps(self.hw))
 
     def add_event(self, text):
         self.events.append(text)
@@ -156,6 +170,8 @@ class Store:
             head += _record(TIMEZONE, self.tz)
         if self.update is not None:
             head += _record(UPDATE, json.dumps(self.update))
+        if self.hw:
+            head += _record(HARDWARE, json.dumps(self.hw))
         room = self.size - KEEP_FREE - len(head)
         kept = []
         for text in reversed(self.events):

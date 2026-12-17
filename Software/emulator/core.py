@@ -78,6 +78,7 @@ class Emulator:
         self.nvm = bytearray(b"\xff" * 4096)  # erased flash, like a new RP2040
         self.watchdog_deadline = None
         self.phase = "off"
+        self.boots = 0  # firmware starts so far: a file left open by an earlier start never writes
         self.history = []  # (t, DisplayState) whenever the shown picture changes
         self.notes = []
         self.crashes = []  # (t, formatted traceback) for every unhandled firmware exception
@@ -217,6 +218,7 @@ class Emulator:
 
     # ================================================================ firmware thread
     def _start_firmware(self):
+        self.boots += 1
         # Fresh hand-over signals: a stopped thread releases _ctl_sem once more on its way out,
         # which made the next run() return without advancing time after a power cycle.
         self._fw_sem = threading.Semaphore(0)

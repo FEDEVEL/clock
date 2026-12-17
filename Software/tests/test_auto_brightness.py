@@ -97,3 +97,38 @@ def test_timer_and_stopwatch_follow_the_room_too(make_emu, ldr_k, b):
     cmd(emu, {"command": "stopwatch", "action": "start"})
     emu.run(2)
     assert emu.display.brightness == pytest.approx(b, rel=0.03)
+
+
+def emu_store_module():
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location("fdvl_store_b", os.path.join(os.path.dirname(__file__), "..", "RP2040 Files", "fdvl_store.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_dark_start_uses_the_remembered_pullup(make_emu):
+    """2026-12-17: board 1 (100k) restarted in a dark room, could not detect its pull-up, took 10k
+    and was 10x too bright. Now the pull-up detected at an earlier start is used."""
+    from tests.conftest import DT
+    emu = make_emu(rtc_time=DT(2026, 12, 17, 20, 0, 0), light=61000)   # the emulator never detects
+    emu.run(2)
+    assert cmd_info(emu)["hw"]["ldr_pullup_used_kohm"] == 10
+    st = emu_store_module().Store(emu.nvm)
+    st.set_hw("ldr_kohm", 100)            # as if detected at an earlier start
+    emu.power_cycle()
+    emu.run(3)
+    hw = cmd_info(emu)["hw"]
+    assert hw["ldr_pullup_detected_kohm"] is None
+    assert hw["ldr_pullup_remembered_kohm"] == 100 and hw["ldr_pullup_used_kohm"] == 100
+
+
+def cmd_info(emu):
+    import json
+    emu.hw.serial_tx.clear()
+    emu.send(b'{"command": "get_info"}\n')
+    emu.run(0.5)
+    for line in bytes(emu.hw.serial_tx).decode().splitlines():
+        if line.startswith("{") and '"hw"' in line:
+            return json.loads(line)
+    raise AssertionError("no get_info reply")
