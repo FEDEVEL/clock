@@ -104,7 +104,8 @@ class Display:
         '-': [0, 0, 0, 0, 0, 0, 1],  # Middle bar for negative sign
         ' ': [0, 0, 0, 0, 0, 0, 0],  # dark (hour without leading zero)
     }
-    # Letters a 7-segment digit can draw (show_text). No K, M, V, W, X: they show as blank.
+    # Letters a 7-segment digit can draw (show_text). M and W are the usual stand-ins (top bar over two
+    # legs, and the zigzag); no K, V, X: they show as blank.
     LETTER_PATTERNS = {
         'A': [1, 1, 1, 0, 1, 1, 1], 'b': [0, 0, 1, 1, 1, 1, 1], 'C': [1, 0, 0, 1, 1, 1, 0],
         'c': [0, 0, 0, 1, 1, 0, 1], 'd': [0, 1, 1, 1, 1, 0, 1], 'E': [1, 0, 0, 1, 1, 1, 1],
@@ -114,6 +115,7 @@ class Display:
         'o': [0, 0, 1, 1, 1, 0, 1], 'P': [1, 1, 0, 0, 1, 1, 1], 'q': [1, 1, 1, 0, 0, 1, 1],
         'r': [0, 0, 0, 0, 1, 0, 1], 'S': [1, 0, 1, 1, 0, 1, 1], 't': [0, 0, 0, 1, 1, 1, 1],
         'U': [0, 1, 1, 1, 1, 1, 0], 'u': [0, 0, 1, 1, 1, 0, 0], 'y': [0, 1, 1, 1, 0, 1, 1],
+        'M': [1, 0, 1, 0, 1, 0, 0], 'W': [0, 1, 0, 1, 0, 1, 0],
         '°': [1, 1, 0, 0, 0, 1, 1], '_': [0, 0, 0, 1, 0, 0, 0],
     }
 
