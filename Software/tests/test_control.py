@@ -4,7 +4,7 @@ going back to the clock never stops either of them (also with the clock's own bu
 """
 import pytest
 
-from tests.conftest import assert_alive, screen, settings
+from tests.conftest import DT, assert_alive, screen, settings
 
 
 def boot(make_emu):
@@ -159,3 +159,26 @@ def test_temp_fahrenheit_is_kept(make_emu):
     emu.run(0.5)
     assert get_settings(emu)["temp_fahrenheit"] is True
     assert emu.stored_settings()["temp_fahrenheit"] is True
+
+
+def test_show_text_lease(make_emu):
+    """show_text shows 4 characters (letters too) instead of the clock, and goes back by itself."""
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0))
+    emu.run(2)
+    r = cmd(emu, {"command": "show_text", "text": "21°C", "color": "0,0,255", "seconds": 3})
+    assert r["ok"], r
+    emu.run(0.5)
+    st = status(emu)
+    assert st["display"]["mode"] == "text" and st["display"]["text"] == "21 °C"
+    assert st["display"]["color"] == [0, 0, 255]
+    assert cmd(emu, {"command": "show_text", "text": "17:12"})["ok"]
+    emu.run(0.5)
+    assert status(emu)["display"]["text"] == "17:12"
+    emu.run(6)
+    assert status(emu)["display"]["mode"] == "numbers"           # lease over: the clock again
+    assert not cmd(emu, {"command": "show_text", "text": "toolong"})["ok"]
+    cmd(emu, {"command": "show_text", "text": "PILL", "seconds": 60})
+    emu.run(0.5)
+    cmd(emu, {"command": "show_text", "text": None})
+    emu.run(0.5)
+    assert status(emu)["display"]["mode"] == "numbers"

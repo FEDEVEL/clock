@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FDVL Clocks together (experiment)</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f5f7fa; color: #111; padding: 1rem; }
+    main { max-width: 760px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; text-align: center; }
+    .note { color: #555; font-size: 0.9rem; }
+    button { border: 1px solid #c8ccd2; border-radius: 10px; background: #e9ecf0; color: #111; padding: 0.6rem 1rem;
+             font-size: 1rem; font-weight: 600; cursor: pointer; }
+    button:hover { background: #dde1e7; }
+    .bar { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1rem 0; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+    .card { background: white; border: 1px solid #ddd; border-radius: 14px; padding: 1rem; }
+    .card h2 { margin: 0 0 0.3rem; font-size: 1.1rem; display: flex; gap: 0.5rem; align-items: center; }
+    .card h2 input { font: inherit; font-weight: 600; border: 1px solid transparent; border-radius: 6px; padding: 0.1rem 0.3rem;
+                     background: transparent; color: inherit; width: 10rem; }
+    .card h2 input:hover, .card h2 input:focus { border-color: #ccc; }
+    .face { font-family: ui-monospace, Menlo, monospace; font-size: 2.6rem; text-align: center; letter-spacing: 0.1em;
+            background: #111; border-radius: 10px; padding: 0.4rem; margin: 0.5rem 0; min-height: 3.2rem; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 0.4rem 0; gap: 0.5rem; }
+    select { font-size: 1rem; padding: 0.3rem; border-radius: 8px; }
+    .small { font-size: 0.85rem; color: #666; }
+    #phase { font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0f1115; color: #e4e6ea; }
+      .card { background: #1b1e24; border-color: #343943; }
+      .note, .small { color: #a3a9b3; }
+      button { background: #2c313a; border-color: #454b56; color: #eef0f3; }
+      button:hover { background: #363c46; }
+      select { background: #262a31; color: #e4e6ea; border: 1px solid #3a3f48; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>FDVL Clocks together <span class="small">(experiment)</span></h1>
+  <p class="note">Connect two (or more) clocks. Each keeps its own settings; here you give each one a job.
+    An "info" clock shows what you pick next to the time on the other clock, only while this page is open
+    (it goes back to the time by itself a few seconds after the page closes).</p>
+
+  <div class="bar">
+    <button id="add">Add a clock</button>
+    <button id="sync">Set the time on all clocks</button>
+    <span class="small" id="syncNote"></span>
+  </div>
+  <p class="small">Second change between the clocks: <span id="phase">–</span></p>
+
+  <div class="cards" id="cards"></div>
+</main>
+
+<script>
+const JOBS = {
+  clock: "The time (normal clock)",
+  date: "Date (day month)",
+  weekday: "Weekday + day (Po17)",
+  temp: "Room temperature",
+  seconds: "Seconds",
+  rotate: "Date, temperature, seconds in turn",
+};
+// Slovak weekday letters: all of them can be drawn on 7 segments (English Mon/Wed can't)
+const WEEKDAYS = ["nE", "Po", "Ut", "St", "St", "Pi", "So"];
+
+const clocks = [];   // {port, writer, id, name, job, waiting:{cmd:[resolve]}, status, statusAt, el}
+
+function names() { try { return JSON.parse(localStorage.getItem("clockNames") || "{}"); } catch (e) { return {}; } }
+function saveName(id, name) { const n = names(); n[id] = name; localStorage.setItem("clockNames", JSON.stringify(n)); }
+function jobs() { try { return JSON.parse(localStorage.getItem("clockJobs") || "{}"); } catch (e) { return {}; } }
+function saveJob(id, job) { const j = jobs(); j[id] = job; localStorage.setItem("clockJobs", JSON.stringify(j)); }
+
+async function readLoop(c) {
+  const reader = c.port.readable.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value);
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith("{")) continue;
+        let data;
+        try { data = JSON.parse(line); } catch (e) { continue; }
+        const key = data.command || (data.settings ? "get_settings" : null);
+        const q = key && c.waiting[key];
+        if (q && q.length) q.shift()(data);
+      }
+    }
+  } catch (e) {
+    console.warn("clock gone", c.id, e);
+  }
+  c.gone = true;
+  render(c);
+}
+
+function request(c, obj, ms = 2000) {
+  return new Promise(async resolve => {
+    const q = c.waiting[obj.command] = c.waiting[obj.command] || [];
+    let done = false;
+    const fin = r => { if (!done) { done = true; resolve(r); } };
+    q.push(fin);
+    setTimeout(() => { const k = q.indexOf(fin); if (k >= 0) q.splice(k, 1); fin(null); }, ms);
+    try { await c.writer.write(new TextEncoder().encode(JSON.stringify(obj) + "\n")); } catch (e) { fin(null); }
+  });
+}
+
+async function addClock() {
+  const port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239A }] });
+  await port.open({ baudRate: 115200 });
+  const c = { port, writer: port.writable.getWriter(), waiting: {}, job: "clock", status: null };
+  readLoop(c);
+  const info = await request(c, { command: "get_info" }, 3000);
+  if (!info) { alert("No answer from this port. Pick the clock's data port."); return; }
+  c.id = info.id;
+  c.version = info.version;
+  if (clocks.some(o => o.id === c.id && !o.gone)) { alert("This clock is already connected."); return; }
+  c.name = names()[c.id] || "Clock " + (clocks.length + 1);
+  c.job = jobs()[c.id] || (clocks.length ? "date" : "clock");
+  clocks.push(c);
+  makeCard(c);
+}
+
+function makeCard(c) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <h2><input class="name"></h2>
+    <div class="small">${c.id} · ${c.version || "?"}</div>
+    <div class="face">&nbsp;</div>
+    <div class="row"><span>Shows</span><select class="job"></select></div>
+    <div class="row small"><span class="temp"></span><span class="tick"></span></div>`;
+  const name = el.querySelector(".name");
+  name.value = c.name;
+  name.addEventListener("change", () => { c.name = name.value; saveName(c.id, c.name); });
+  const job = el.querySelector(".job");
+  for (const [k, v] of Object.entries(JOBS)) job.add(new Option(v, k));
+  job.value = c.job;
+  job.addEventListener("change", async () => {
+    c.job = job.value; saveJob(c.id, c.job);
+    if (c.job === "clock") await request(c, { command: "show_text", text: null });
+  });
+  c.el = el;
+  document.getElementById("cards").appendChild(el);
+}
+
+function render(c) {
+  if (!c.el) return;
+  const face = c.el.querySelector(".face");
+  if (c.gone) { face.textContent = "disconnected"; face.style.color = "#888"; return; }
+  const d = c.status && c.status.display;
+  if (!d) return;
+  face.textContent = d.text || "";
+  face.style.color = Array.isArray(d.color) ? "rgb(" + d.color.map(x => Math.round(255 * Math.pow(x / 255, 1 / 2.2))).join(",") + ")" : "#fff";
+  const t = c.status.room_temp;
+  c.el.querySelector(".temp").textContent = t == null ? "room: not known yet" : "room ~" + t.toFixed(1) + " °C";
+  c.el.querySelector(".tick").textContent = c.edge ? "second changes at ." + String(Math.round(c.edge % 1000)).padStart(3, "0") : "";
+}
+
+// what an info clock shows now (4 characters, ':' for the colon)
+function infoText(c, now) {
+  let job = c.job;
+  if (job === "rotate") job = ["date", "temp", "seconds"][Math.floor(now.getTime() / 4000) % 3];
+  const two = n => String(n).padStart(2, "0");
+  if (job === "date") return two(now.getDate()) + two(now.getMonth() + 1);
+  if (job === "weekday") return WEEKDAYS[now.getDay()] + two(now.getDate());
+  if (job === "seconds") return "  " + two(now.getSeconds());
+  if (job === "temp") {
+    const src = clocks.find(o => !o.gone && o.status && o.status.room_temp != null);
+    const t = src && src.status.room_temp;
+    return t == null ? "--°C" : String(Math.round(t)).padStart(2, " ") + "°C";
+  }
+  return null;
+}
+
+let ticking = false;
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try { await tickOnce(); } finally { ticking = false; }
+}
+async function tickOnce() {
+  const now = new Date();
+  for (const c of clocks) {
+    if (c.gone) continue;
+    const text = infoText(c, now);
+    if (text !== null) await request(c, { command: "show_text", text, seconds: 4 });
+    const t0 = performance.now();
+    const s = await request(c, { command: "status" });
+    if (s) {
+      const mid = performance.timeOrigin + (t0 + performance.now()) / 2;
+      c.status = s;
+      c.edge = mid - (s.since_tick_ms || 0);   // page time when the clock's second changed
+    }
+    render(c);
+  }
+  const live = clocks.filter(c => !c.gone && c.edge);
+  if (live.length >= 2) {
+    let d = (live[1].edge - live[0].edge) % 1000;
+    if (d > 500) d -= 1000; if (d < -500) d += 1000;
+    document.getElementById("phase").textContent = Math.abs(Math.round(d)) + " ms apart (" +
+      (d > 0 ? live[0].name : live[1].name) + " first)";
+  }
+}
+
+// ---- time: the same as the setup page (time zone table + UTC at the full second)
+const EPOCH_2000 = Date.UTC(2000, 0, 1);
+function offsetAt(ms) { return -new Date(ms).getTimezoneOffset(); }
+function timezoneTable(fromMs = Date.now()) {
+  const day = 86400000, start = Math.floor(fromMs / 60000) * 60000 - day, end = start + 20 * 365.25 * day;
+  const base = offsetAt(start), changes = [];
+  let cur = base;
+  for (let t = start; t < end; t += day) {
+    const o = offsetAt(t + day);
+    if (o === cur) continue;
+    let lo = t, hi = t + day;
+    while (hi - lo > 60000) { let mid = Math.floor((lo + hi) / 2 / 60000) * 60000; if (mid <= lo) mid = lo + 60000; if (offsetAt(mid) === cur) lo = mid; else hi = mid; }
+    changes.push([Math.round((hi - EPOCH_2000) / 60000), o]); cur = o;
+  }
+  return { name: Intl.DateTimeFormat().resolvedOptions().timeZone || "", offset: base, changes: changes.slice(0, 200) };
+}
+function tmUtc(d) {
+  return { tm_year: d.getUTCFullYear(), tm_mon: d.getUTCMonth() + 1, tm_mday: d.getUTCDate(), tm_hour: d.getUTCHours(),
+           tm_min: d.getUTCMinutes(), tm_sec: d.getUTCSeconds(), tm_wday: d.getUTCDay() };
+}
+async function syncAll() {
+  const tz = timezoneTable();
+  await new Promise(r => setTimeout(r, 1000 - (Date.now() % 1000) + 5));
+  const now = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const msg = Object.assign({ command: "set_timezone" }, tz, tmUtc(now));
+  const replies = await Promise.all(clocks.filter(c => !c.gone).map(c => request(c, msg)));
+  document.getElementById("syncNote").textContent = replies.map((r, i) =>
+    clocks[i].name + ": " + (r && r.ok ? (r.diff_s ? (r.diff_s > 0 ? "+" : "") + r.diff_s + " s" : "exact") : "no answer")).join(" · ");
+}
+
+document.getElementById("add").addEventListener("click", () => addClock().catch(e => console.warn(e)));
+document.getElementById("sync").addEventListener("click", syncAll);
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

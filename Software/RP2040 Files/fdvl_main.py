@@ -36,6 +36,10 @@ HEARTBEAT_EVERY_S = 5  # RTC RAM heartbeat (for telling a crash from an unplug a
 # The main objects, reachable from outside main() (used by the emulator and tests)
 objects = {}
 
+# show_text: what an app or the setup page shows instead of the current screen, until "until" (ms)
+text_lease = {"until": None}
+
+
 def print_error(e):
     print("".join(traceback.format_exception(e)))
 
@@ -106,6 +110,28 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
         display.color_override = color
         display.all_on_override = all_on
         return {"brightness": brightness, "color": None if color is None else color.to_string(), "all_on": all_on}
+
+    def show_text(data):
+        """{"text": "17 12", "color": "r,g,b", "dots": false, "seconds": 5} shows 4 characters instead of
+        the current screen for a while (a lease: an app that stops sending lets the clock go back by
+        itself). A ':' in the text turns the colon on. {"text": null} ends it at once."""
+        text = data.get("text")
+        if text is None:
+            text_lease["until"] = None
+            return {"text": None}
+        if not isinstance(text, str):
+            raise ValueError("text must be a string")
+        dots = bool(data.get("dots", False)) or ":" in text
+        text = text.replace(":", "")
+        if len(text) > 4:
+            raise ValueError("text: at most 4 characters (and one ':')")
+        seconds = data.get("seconds", 5)
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= 600:
+            raise ValueError("seconds must be 0-600")
+        color = data.get("color")
+        color = display.day_color if color is None else ColorSettings(color_string=color)
+        text_lease.update(text=text, color=color, dots=dots, until=now_ms() + int(seconds * 1000))
+        return {"text": text, "dots": dots, "seconds": seconds}
 
     def test_leds(data):
         """{"leds": [[index 0-30, r, g, b], ...]} lights only these LEDs; {"leds": null} ends it.
@@ -196,6 +222,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
     settings_manager.add_command("button", button)
     settings_manager.add_command("status", status)
     settings_manager.add_command("test_display", test_display)
+    settings_manager.add_command("show_text", show_text)
 
 def main(slot=""):
     # Initialize peripherals
@@ -347,7 +374,11 @@ def main(slot=""):
 
         screen_handler.update()
 
-        screen_handler.render_current_screen()
+        if text_lease["until"] is not None and now_ms() < text_lease["until"]:
+            display.show_text(text_lease["text"], text_lease["color"], text_lease["dots"])
+        else:
+            text_lease["until"] = None
+            screen_handler.render_current_screen()
 
     # Main loop. An error in one iteration is printed and the clock keeps running;
     # if errors keep coming, the board restarts.

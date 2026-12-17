@@ -104,6 +104,46 @@ class Display:
         '-': [0, 0, 0, 0, 0, 0, 1],  # Middle bar for negative sign
         ' ': [0, 0, 0, 0, 0, 0, 0],  # dark (hour without leading zero)
     }
+    # Letters a 7-segment digit can draw (show_text). No K, M, V, W, X: they show as blank.
+    LETTER_PATTERNS = {
+        'A': [1, 1, 1, 0, 1, 1, 1], 'b': [0, 0, 1, 1, 1, 1, 1], 'C': [1, 0, 0, 1, 1, 1, 0],
+        'c': [0, 0, 0, 1, 1, 0, 1], 'd': [0, 1, 1, 1, 1, 0, 1], 'E': [1, 0, 0, 1, 1, 1, 1],
+        'F': [1, 0, 0, 0, 1, 1, 1], 'G': [1, 0, 1, 1, 1, 1, 0], 'H': [0, 1, 1, 0, 1, 1, 1],
+        'h': [0, 0, 1, 0, 1, 1, 1], 'I': [0, 0, 0, 0, 1, 1, 0], 'i': [0, 0, 1, 0, 0, 0, 0],
+        'J': [0, 1, 1, 1, 1, 0, 0], 'L': [0, 0, 0, 1, 1, 1, 0], 'n': [0, 0, 1, 0, 1, 0, 1],
+        'o': [0, 0, 1, 1, 1, 0, 1], 'P': [1, 1, 0, 0, 1, 1, 1], 'q': [1, 1, 1, 0, 0, 1, 1],
+        'r': [0, 0, 0, 0, 1, 0, 1], 'S': [1, 0, 1, 1, 0, 1, 1], 't': [0, 0, 0, 1, 1, 1, 1],
+        'U': [0, 1, 1, 1, 1, 1, 0], 'u': [0, 0, 1, 1, 1, 0, 0], 'y': [0, 1, 1, 1, 0, 1, 1],
+        '°': [1, 1, 0, 0, 0, 1, 1], '_': [0, 0, 0, 1, 0, 0, 0],
+    }
+
+    def text_pattern(self, ch):
+        """Segments for one character of show_text: a digit, '-', ' ', or a letter (upper or lower
+        case is used when only one of them can be drawn)."""
+        if ch.isdigit():
+            return self.DIGIT_PATTERNS[int(ch)]
+        for c in (ch, ch.upper(), ch.lower()):
+            if c in self.DIGIT_PATTERNS:
+                return self.DIGIT_PATTERNS[c]
+            if c in self.LETTER_PATTERNS:
+                return self.LETTER_PATTERNS[c]
+        return [0] * 7
+
+    def show_text(self, text, color: ColorSettings, dots=False):
+        """Four characters (e.g. "17 12", "21°C", "Po17"), with the colon on or off. The brightness
+        is the clock's own (light sensor), and the current limit applies as always."""
+        text = (text + "    ")[:4]
+        self.set_brightness(self.light_sensor.get_brightness())
+        for n, ch in enumerate(text):
+            for i, on in enumerate(self.text_pattern(ch)):
+                self.pixels1[7 * n + self.SEGMENT_OFFSETS[i]] = color.to_tuple() if on else self.OFF.to_tuple()
+        dot = color if dots else self.OFF
+        self.pixels2[0] = dot.to_tuple()
+        self.pixels2[1] = dot.to_tuple()
+        self.pixels2[2] = self.OFF.to_tuple()
+        self._show(color)
+        self._remember("text", 0, 0, False, dots, color)
+        self._shown_text = text[:2] + (":" if dots else " ") + text[2:]
     SEGMENT_OFFSETS = [3, 4, 6, 0, 1, 2, 5]  # a, b, c, d, e, f, g
 
     def __init__(self, pin1, pin2, ticker: Ticker, light_sensor: LightSensor):    
@@ -179,6 +219,8 @@ class Display:
         """What the display shows now, e.g. {"text": "16:51", "color": [50, 100, 25], ...}"""
         if self._shown_mode == "no_time":
             text = "--:--"
+        elif self._shown_mode == "text":
+            text = self._shown_text
         elif self._shown_mode == "off":
             text = ""
         else:
