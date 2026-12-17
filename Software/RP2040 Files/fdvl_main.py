@@ -38,6 +38,8 @@ objects = {}
 
 # show_text: what an app or the setup page shows instead of the current screen, until "until" (ms)
 text_lease = {"until": None}
+
+
 def remember_pullup(store, kohm):
     """Store a detected pull-up, so a later start in the dark uses it instead of guessing 10k."""
     if kohm is not None:
