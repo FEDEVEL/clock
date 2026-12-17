@@ -84,3 +84,16 @@ def test_settings_round_trip(make_emu):
     emu.run(0.3)
     got = [r for r in emu.received_json() if "settings" in r][-1]["settings"]
     assert got["auto_brightness"] is True and got["brightness_offset"] == 0.5
+
+
+@pytest.mark.parametrize("ldr_k, b", [(500, 0.06), (20, 0.4)])
+def test_timer_and_stopwatch_follow_the_room_too(make_emu, ldr_k, b):
+    """They used the fixed 'normal' level: bright in a dark bedroom, dim in daylight."""
+    from .test_control import cmd
+    emu = run(make_emu, ldr_k)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 300})
+    emu.run(2)
+    assert emu.display.brightness == pytest.approx(b, rel=0.03)
+    cmd(emu, {"command": "stopwatch", "action": "start"})
+    emu.run(2)
+    assert emu.display.brightness == pytest.approx(b, rel=0.03)

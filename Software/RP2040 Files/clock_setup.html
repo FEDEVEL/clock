@@ -94,8 +94,8 @@
       background-color: #cfd4db;
     }
 
-    /* Save stays at the bottom of the window while Settings is open, and turns blue when
-       something on the page differs from what is saved on the clock. */
+    /* The save status stays at the bottom of the window while Settings is open: every change
+       is saved on the clock automatically, about a second after it is made. */
     .save-bar {
       position: sticky;
       bottom: 0;
@@ -104,20 +104,18 @@
       padding: 0.2rem 0 0.8rem;
     }
 
-    .save-bar button {
+    .save-status {
       margin-top: 0.8rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: 10px;
+      background: #eef7ee;
+      color: #1d6b2a;
+      font-weight: 600;
+      text-align: center;
     }
 
-    button.save-dirty,
-    button.save-dirty:hover:not(:disabled) {
-      background-color: #2563eb;
-      border-color: #1d4ed8;
-      color: white;
-    }
-
-    button.save-dirty:active:not(:disabled) {
-      background-color: #1d4ed8;
-    }
+    .save-status.busy { background: #eef3fd; color: #1d4ed8; }
+    .save-status.error { background: #fdeeee; color: #b42318; }
 
     .summary-value.unsaved {
       color: #2563eb;
@@ -475,9 +473,9 @@
       button:hover:not(:disabled) { background-color: #363c46; border-color: #5a616d; }
       button:active:not(:disabled) { background-color: #414854; }
       button:disabled { background-color: #22252b; border-color: #2e3239; color: #6b717b; }
-      button.save-dirty,
-      button.save-dirty:hover:not(:disabled) { background-color: #2563eb; border-color: #3b82f6; color: white; }
-      button.save-dirty:active:not(:disabled) { background-color: #1d4ed8; }
+      .save-status { background: #15291a; color: #7ed492; }
+      .save-status.busy { background: #14243f; color: #9cc0ff; }
+      .save-status.error { background: #3a1616; color: #ff9b94; }
       .summary-value.unsaved { color: #6ea2ff; }
 
       details, details.advanced, .subhead { border-color: #343943; }
@@ -542,7 +540,7 @@
     </details>
 
     <details class="part" id="settingsSection">
-    <summary>Settings <span class="summary-value unsaved hidden" id="unsavedNote">not saved yet</span></summary>
+    <summary>Settings <span class="summary-value unsaved hidden" id="unsavedNote">saving…</span></summary>
     <form id="settingsForm">
 
       <details>
@@ -560,7 +558,7 @@
       <details>
         <summary>Colors <span class="summary-value" data-summary="colors"></span></summary>
         <div class="setting-row">
-          <label for="theme">Theme<span class="hint" data-text="Picks matching day, night, wake-up and timer colors in one go. You can still change each color afterwards; then the theme shows Custom. Save Settings sends them to the clock."></span></label>
+          <label for="theme">Theme<span class="hint" data-text="Picks matching day, night, wake-up and timer colors in one go. You can still change each color afterwards; then the theme shows Custom. They are saved on the clock straight away."></span></label>
           <select id="theme">
             <option value="custom">Custom</option>
           </select>
@@ -820,7 +818,7 @@
           </select>
         </div>
         <div class="setting-row">
-          <label for="developer_mode">Developer option: USB console<span class="hint" data-text="Adds the clock's console (CircuitPython REPL) as a second USB port, for working on the firmware. Off: the clock shows only one port, so there is nothing to mix up. The clock restarts when you save a change here. Holding the bottom button while plugging the clock in turns the console (and the USB drive) on once, whatever this says."></span></label>
+          <label for="developer_mode">Developer option: USB console<span class="hint" data-text="Adds the clock's console (CircuitPython REPL) as a second USB port, for working on the firmware. Off: the clock shows only one port, so there is nothing to mix up. Changing it restarts the clock (the page asks first). Holding the bottom button while plugging the clock in turns the console (and the USB drive) on once, whatever this says."></span></label>
           <input type="checkbox" id="developer_mode">
         </div>
       </details>
@@ -873,7 +871,7 @@
       </details>
 
       <div class="save-bar">
-        <button type="button" id="sendButton">Save Settings</button>
+        <div id="saveStatus" class="save-status">Changes are saved on the clock automatically.</div>
       </div>
     </form>
     </details>
@@ -973,7 +971,6 @@
       previewSendTimer = setTimeout(() => {   // a color picker sends many inputs: only the last one
         request({ command: "test_display", color: previewColor() });
       }, 150);
-      document.getElementById("previewNote").classList.remove("hidden");
       clearTimeout(previewTimer);
       previewTimer = setTimeout(endPreview, 120000);
     }
@@ -1052,7 +1049,6 @@
       document.getElementById("noSerial").classList.remove("hidden");
       document.getElementById("connectButton").disabled = true;
     }
-    document.getElementById("sendButton").addEventListener("click", sendSettings);
     document.getElementById("syncTimeButton").addEventListener("click", () => syncTime(false));
     document.getElementById("eventsButton").addEventListener("click", showEvents);
     document.getElementById("downloadButton").addEventListener("click", downloadDiagnostics);
@@ -1227,12 +1223,7 @@
         pendingReply = null;
       }
       if (data.ok && data.restart) {
-        // the developer option changed: the clock restarts with its new USB ports
-        closePort().then(() => {
-          changeConnectedState(false);
-          showConnectError("Settings saved. The clock restarts to change its USB ports: " +
-                           "connect again in a few seconds.", "Connect again");
-        });
+        clockRestarts();
         return;
       }
       if (!data.ok) {
@@ -1240,6 +1231,15 @@
       } else if (pending) {
         alert(pending.successText);
       }
+    }
+
+    // The developer option changed: the clock restarts with its new USB ports.
+    function clockRestarts() {
+      closePort().then(() => {
+        changeConnectedState(false);
+        showConnectError("Settings saved. The clock restarts to change its USB ports: " +
+                         "connect again in a few seconds.", "Connect again");
+      });
     }
 
     // Send a command and get its reply (or null after a timeout) without any alert.
@@ -1530,33 +1530,77 @@
       const now = collectSettings();
       return Object.keys(now).some(k => k in lastSettings && String(now[k]) !== String(lastSettings[k]));
     }
+    function setSaveStatus(text, kind) {
+      const el = document.getElementById("saveStatus");
+      el.textContent = text;
+      el.classList.toggle("busy", kind === "busy");
+      el.classList.toggle("error", kind === "error");
+      document.getElementById("unsavedNote").textContent = kind === "error" ? "not saved" : "saving\u2026";
+    }
     function refreshSaveState() {
       const dirty = unsavedChanges();
-      const b = document.getElementById("sendButton");
-      b.classList.toggle("save-dirty", dirty);
-      b.textContent = dirty ? "Save Settings \u2014 not saved yet" : "Save Settings";
       document.getElementById("unsavedNote").classList.toggle("hidden", !dirty);
+      if (!writer) setSaveStatus("Connect the clock: changes are then saved on it automatically.");
+      else if (dirty) setSaveStatus("Saving\u2026", "busy");
+      else if (lastSettings) setSaveStatus("All changes are saved on the clock \u2713");
     }
-    document.getElementById("settingsForm").addEventListener("input", refreshSaveState);
-    document.getElementById("settingsForm").addEventListener("change", refreshSaveState);
+
+    // Every change is saved on the clock about a second after it is made (no Save button: people
+    // expected that, and a forgotten Save lost a whole theme). The store on the clock is append-only,
+    // so many small saves are fine for its flash.
+    let autoSaveTimer = null, saving = false;
+    function scheduleAutoSave() {
+      refreshSaveState();
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(sendSettings, 900);
+    }
+    document.getElementById("settingsForm").addEventListener("input", scheduleAutoSave);
+    document.getElementById("settingsForm").addEventListener("change", scheduleAutoSave);
     window.addEventListener("beforeunload", e => {
       if (unsavedChanges()) { e.preventDefault(); e.returnValue = ""; }  // the browser asks "Leave site?"
     });
 
     async function sendSettings() {
-      if (!writer) {
-        alert("Please connect first.");
+      clearTimeout(autoSaveTimer);
+      if (!writer || !lastSettings || !unsavedChanges()) { refreshSaveState(); return; }
+      if (saving) { autoSaveTimer = setTimeout(sendSettings, 300); return; }
+      const bad = [...document.querySelectorAll("#settingsForm input, #settingsForm select")].find(el => !el.checkValidity());
+      if (bad) {  // e.g. a number typed half-way: wait for a valid value
+        setSaveStatus("Not saved yet: please check \u201c" + (bad.labels && bad.labels[0] ? bad.labels[0].textContent : bad.id) + "\u201d.", "error");
         return;
       }
-      await endPreview();
-      await endBrightnessPreview();
       const settings = collectSettings();
-      settings.command = "set_settings";
-      waitForReply("set_settings", "Settings saved on the clock.");
-      await send(settings);
-      lastSettings = Object.assign({}, lastSettings, settings);
-      updateLogging();
-      refreshSaveState();
+      const dev = document.getElementById("developer_mode");
+      if ("developer_mode" in lastSettings && settings.developer_mode !== lastSettings.developer_mode &&
+          !confirm("Changing the USB console restarts the clock and changes its USB ports. Change it now?")) {
+        dev.checked = lastSettings.developer_mode === true;
+        settings.developer_mode = lastSettings.developer_mode;
+        if (!unsavedChanges()) { refreshSaveState(); setSaveStatus("All changes are saved on the clock \u2713"); return; }
+      }
+      saving = true;
+      setSaveStatus("Saving\u2026", "busy");
+      try {
+        await endPreview();
+        await endBrightnessPreview();
+        const reply = await request(Object.assign({ command: "set_settings" }, settings));
+        if (!reply) { setSaveStatus("Not saved: no answer from the clock. It tries again with your next change.", "error"); return; }
+        if (!reply.ok) {  // "normal_brightness must be ..." -> the field's name as the page shows it
+          const err = (reply.error || "the clock refused it").replace(/^(\w+)/, id => {
+            const el = document.getElementById(id);
+            const lab = el && ((el.labels && el.labels[0]) || (el.closest(".setting-row") && el.closest(".setting-row").querySelector("label")));
+            return lab ? "\u201c" + lab.textContent.trim() + "\u201d" : id;
+          });
+          setSaveStatus("Not saved: " + err + ". Change the value to save.", "error");
+          return;
+        }
+        lastSettings = Object.assign({}, lastSettings, settings);
+        updateLogging();
+        if (reply.restart) { clockRestarts(); return; }
+        refreshSaveState();
+        if (!unsavedChanges()) setSaveStatus("All changes are saved on the clock \u2713");
+      } finally {
+        saving = false;
+      }
     }
 
     // ---------------------------------------------------------------- time zone

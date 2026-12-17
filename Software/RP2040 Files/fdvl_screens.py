@@ -4,7 +4,6 @@ from fdvl_display import Display
 from fdvl_settings_manager import ColorSettings
 from fdvl_rtc import RTC
 from fdvl_ticker import Ticker
-from fdvl_lightsensor import BrightnessMode
 from fdvl_buzzer import Buzzer
 
 class Screen:
@@ -146,7 +145,7 @@ class TimerScreen(Screen):
             color = self.display.TIMER_NEGATIVE_COLOR
             if self.ticker.get_tick() % 2:
                 color = ColorSettings(r=color.r // 4, g=color.g // 4, b=color.b // 4)
-        self.display.show_seconds(timer_seconds, BrightnessMode.NORMAL, color, True)
+        self.display.show_seconds(timer_seconds, None, color, True)  # same brightness as the clock
 
     def update(self) -> bool:
         if self.reference_tick is None:
@@ -228,7 +227,7 @@ class StopwatchScreen(Screen):
         return {"state": "running" if self.running else "stopped", "seconds": self.seconds()}
 
     def render(self):
-        self.display.show_seconds(self.seconds(), BrightnessMode.NORMAL, self.display.STOPWATCH_COLOR, True)
+        self.display.show_seconds(self.seconds(), None, self.display.STOPWATCH_COLOR, True)  # same brightness as the clock
     
     def update(self):
         pass
