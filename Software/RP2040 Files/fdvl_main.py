@@ -38,6 +38,14 @@ objects = {}
 
 # show_text: what an app or the setup page shows instead of the current screen, until "until" (ms)
 text_lease = {"until": None}
+def remember_pullup(store, kohm):
+    """Store a detected pull-up, so a later start in the dark uses it instead of guessing 10k."""
+    if kohm is not None:
+        try:
+            store.set_hw("ldr_kohm", kohm)
+        except Exception as e:
+            print("can't store the pull-up:", e)
+    return kohm
 
 
 def print_error(e):
@@ -194,6 +202,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             "id": "".join("{:02x}".format(b) for b in uid),  # unique RP2040 chip ID
             "hw": {"ldr_pullup_kohm": s.hw_ldr_pullup_kohm,          # setting (0 = auto)
                    "ldr_pullup_detected_kohm": display.light_sensor.detected_kohm,
+                   "ldr_pullup_remembered_kohm": display.light_sensor.remembered_kohm,
                    "ldr_pullup_used_kohm": display.light_sensor.pullup_kohm,
                    "light_thresholds": display.light_sensor.thresholds},  # raw, for the fitted pull-up
             "usb_connected": None if supervisor is None else supervisor.runtime.usb_connected,
@@ -230,7 +239,8 @@ def main(slot=""):
     store = open_store(microcontroller.nvm)
     rtc = RTC(RTC_SCL_PIN, RTC_SDA_PIN, store)  # SCL=GP11, SDA=GP10
     light_sensor = LightSensor(LIGHT_SENSOR_PIN, 30000, 49000)  # Light sensor on GPIO27 (ADC1)
-    light_sensor.detect_pullup()  # 10k or 100k fitted? used when the setting is 0 (auto)
+    light_sensor.remembered_kohm = store.hw.get("ldr_kohm")
+    remember_pullup(store, light_sensor.detect_pullup())  # 10k or 100k fitted? used when the setting is 0 (auto)
     buzzer = Buzzer(BUZZER_PIN, 2300)  # Buzzer on GPIO29 (A3)
     ticker = Ticker(CLOCK_1HZ_PIN)
     display = Display(DISPLAY_PIN_1, DISPLAY_PIN_2, ticker, light_sensor)
@@ -363,7 +373,7 @@ def main(slot=""):
             update_room_temp(now, ticker.tick % 30 == 0)
         if new_second and ticker.tick % 60 == 30 and light_sensor.detected_kohm is None:
             # started in a dark room: the pull-up couldn't be told yet, so try again once a minute
-            if light_sensor.detect_pullup() is not None:
+            if remember_pullup(store, light_sensor.detect_pullup()) is not None:
                 settings_manager.apply_settings()
         if new_second:
             which = chimes.update(rtc.get_adjusted_time())

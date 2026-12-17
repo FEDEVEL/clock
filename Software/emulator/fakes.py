@@ -670,11 +670,14 @@ class VirtualFile(io.StringIO):
         self._emu = emu
         self._path = path
         self._mode = mode
+        self._boot = emu.boots
         if "a" in mode:
             self.seek(0, io.SEEK_END)
 
     def close(self):
-        if not self.closed and any(c in self._mode for c in "wa+"):
+        # A file still open at a power cut or restart is lost with that start: it must not write
+        # later (Python closes it when it is collected, at an unpredictable time).
+        if not self.closed and any(c in self._mode for c in "wa+") and self._boot == self._emu.boots:
             self._emu.hw.fs[self._path] = self.getvalue()
         super().close()
 
@@ -689,10 +692,13 @@ class VirtualBinaryFile(io.BytesIO):
         self._emu = emu
         self._path = path
         self._mode = mode
+        self._boot = emu.boots
         if "a" in mode:
             self.seek(0, io.SEEK_END)
 
     def close(self):
-        if not self.closed and any(c in self._mode for c in "wa+"):
+        # A file still open at a power cut or restart is lost with that start: it must not write
+        # later (Python closes it when it is collected, at an unpredictable time).
+        if not self.closed and any(c in self._mode for c in "wa+") and self._boot == self._emu.boots:
             self._emu.hw.fs[self._path] = self.getvalue()
         super().close()

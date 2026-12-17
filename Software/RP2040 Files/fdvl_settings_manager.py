@@ -291,7 +291,8 @@ class SettingsManager:
         self.buzzer.set_frequency(s.buzzer_frequency)
         self.buzzer.set_alarm_pattern(s.buzzer_beep_duration, s.buzzer_stop_duration, s.buzzer_max_cycles)
         ls = self.light_sensor
-        ls.pullup_kohm = s.hw_ldr_pullup_kohm or ls.detected_kohm or 10
+        # a start in a dark room can't detect it: then the value detected at an earlier start
+        ls.pullup_kohm = s.hw_ldr_pullup_kohm or ls.detected_kohm or ls.remembered_kohm or 10
         ls.update_thresholds(s.light_sensor_bright_threshold, s.light_sensor_dark_threshold)
         ls.auto = s.auto_brightness
         ls.set_offset(s.brightness_offset)

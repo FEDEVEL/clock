@@ -1,5 +1,5 @@
 """Light sensor pull-up: 10k or 100k fitted, detected from the RP2040's internal pull-up."""
-import importlib.util, os, sys, types
+import importlib.util, json, os, sys, types
 
 import pytest
 
@@ -46,3 +46,27 @@ def test_thresholds_follow_the_fitted_resistor():
     assert m.convert_reading(30000, 10, 100) == pytest.approx(5101, abs=5)
     assert m.convert_reading(49000, 10, 100) == pytest.approx(14981, abs=5)
     assert m.convert_reading(30000, 10, 10) == 30000 or abs(m.convert_reading(30000, 10, 10) - 30000) <= 1
+
+
+
+def _store_mod():
+    spec = importlib.util.spec_from_file_location("fdvl_store_p", os.path.join(os.path.dirname(__file__), "..", "RP2040 Files", "fdvl_store.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_store_remembers_hardware_across_rewrites():
+    """A detected pull-up is stored (only when it changes) and survives the log rewrites."""
+    Store = _store_mod().Store
+    nvm = bytearray(b"\xff" * 4096)
+    st = Store(nvm)
+    st.rewrite()
+    st.set_hw("ldr_kohm", 100)
+    end = st.end
+    st.set_hw("ldr_kohm", 100)            # unchanged: nothing written
+    assert st.end == end
+    for i in range(200):                  # many events: the log is rewritten
+        st.add_event(json.dumps({"n": i, "pad": "x" * 60}))
+    assert st.rewrites >= 3
+    assert Store(nvm).hw == {"ldr_kohm": 100}

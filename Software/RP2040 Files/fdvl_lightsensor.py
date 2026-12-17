@@ -73,6 +73,7 @@ class LightSensor:
         self.pad = pad                   # GPIO number, for the pull-up test
         self.pullup_kohm = REFERENCE_PULLUP_KOHM
         self.detected_kohm = None        # result of detect_pullup()
+        self.remembered_kohm = None      # the last detection from before (stored), for a start in the dark
         self.settings_thresholds = (light_sensor_bright_threshold, light_sensor_dark_threshold)
 
         # The lower the numbers, the brighter the area
