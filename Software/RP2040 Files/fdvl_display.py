@@ -426,7 +426,8 @@ class Display:
         if mode == "calendar":
             self.show_text("%2dd%d" % (rtc_time.mday, iso_weekday(rtc_time.year, rtc_time.mon, rtc_time.mday)), color)
         else:
-            t = self.room_c
+            # the latest estimate, also while it settles (only the color tint waits for that)
+            t = self.room_estimate
             if t is not None and self.FAHRENHEIT:
                 t = t * 9 / 5 + 32
             unit = "F" if self.FAHRENHEIT else "C"

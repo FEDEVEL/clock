@@ -187,3 +187,13 @@ def test_long_off_restarts_cool(make_emu):
     emu.run(35)
     after = status(emu)["room_temp"]
     assert 15 - after < 0.02 * (15 - before)
+
+
+def test_temperature_screen_shows_the_estimate_right_after_a_cold_start(make_emu):
+    """2026-12-19: "Default use: Temperature" showed --°C for 45 min after a cold start."""
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0), settings=settings(idle_screen="thermometer"))
+    emu.hw.rtc.regs[0x1A], emu.hw.rtc.regs[0x1B] = 24, 0
+    emu.run(5)
+    assert "--" in emu.display.text                           # nothing measured yet
+    emu.run(35)
+    assert emu.display.text.replace(" ", "").startswith("24")  # cold board: the sensor's value
