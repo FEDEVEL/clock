@@ -65,3 +65,16 @@ def test_iso_weekday():
     exec(src[src.index("def iso_weekday"):], ns)
     for d in (date(2026, 12, 19), date(2000, 2, 29), date(2027, 1, 4), date(2028, 3, 1), date(2026, 12, 20)):
         assert ns["iso_weekday"](d.year, d.month, d.day) == d.isoweekday(), d
+
+
+def test_time_zone_choice_is_kept(make_emu):
+    """The page's time zone choice for this clock ("" = the computer's) is stored on the clock."""
+    from .test_alarms import ask
+    emu = make_emu(rtc_time=DT(2026, 12, 19, 12, 0, 0), settings=settings())
+    emu.run(1)
+    assert ask(emu, {"command": "get_settings"}, "settings")["settings"]["time_zone"] == ""
+    assert ask(emu, {"command": "set_settings", "time_zone": "Asia/Shanghai"}, "ok")["ok"] is True
+    emu.power_cycle()
+    emu.run(2)
+    assert ask(emu, {"command": "get_settings"}, "settings")["settings"]["time_zone"] == "Asia/Shanghai"
+    assert ask(emu, {"command": "set_settings", "time_zone": "x" * 41}, "ok")["ok"] is False

@@ -161,6 +161,9 @@ class Settings:
         # No timer beeps during the night color hours (the overtime still blinks); chimes have their own switches
         self.buzzer_night_mute = _flag(json, "buzzer_night_mute", False)
         self.clock_name = _text(json, "clock_name", "", 20)
+        # Time zone the setup page uses for this clock (IANA name, e.g. "Asia/Shanghai"); "" = the computer's.
+        # The page sends the table of offsets for it (set_timezone); the clock itself only keeps the choice.
+        self.time_zone = _text(json, "time_zone", "", 40)
         self.idle_screen = _choice(json, "idle_screen", "time", IDLE_SCREENS)
         self.clock_features = _features(json, "clock_features")
         # Alarms and reminders (fdvl_alarms): [{"time": "07:00", "days": "1111100", "kind": "alarm", "label": "UP", "on": true}]
@@ -232,6 +235,7 @@ class Settings:
             "buzzer_night_mute": self.buzzer_night_mute,
             "alarms": [dict(a) for a in self.alarms],
             "clock_name": self.clock_name,
+            "time_zone": self.time_zone,
             "idle_screen": self.idle_screen,
             "clock_features": self.clock_features,
 

@@ -590,6 +590,10 @@
           <input type="text" id="clock_name" maxlength="20" placeholder="e.g. Desk">
         </div>
         <div class="setting-row">
+          <label for="time_zone">Time zone<span class="hint" data-text="Normally this computer's. Pick another one for a clock that should show the time somewhere else, e.g. Asia/Shanghai. Its summer/winter time changes are handled by the clock, and its alarms ring at its own time. Tip: open the list and type the city, e.g. Shang."></span></label>
+          <select id="time_zone"></select>
+        </div>
+        <div class="setting-row">
           <label for="idle_screen">Default use<span class="hint" data-text="What the clock shows normally, while none of its secondary uses (timer, stopwatch) runs. Off: the clock stays dark. Calendar: day of the month and the weekday number, e.g. 19 d6 = the 19th, Saturday (Monday = d1)."></span></label>
           <select id="idle_screen">
             <option value="time">Time</option>
@@ -624,7 +628,7 @@
         <div class="setting-row"><label>Time zone</label><span id="tzName" style="margin-left:auto"></span></div>
         <p class="note" id="tzSummary"></p>
         <div class="setting-row">
-          <label for="auto_time_sync">Set the clock's time automatically when connected<span class="hint" data-text="The time and time zone (incl. summer/winter time changes for the next 20 years) are taken from this computer."></span></label>
+          <label for="auto_time_sync">Set the clock's time automatically when connected<span class="hint" data-text="The time and time zone (incl. summer/winter time changes for the next 20 years) are taken from this computer, or from the time zone picked under This clock."></span></label>
           <input type="checkbox" id="auto_time_sync">
         </div>
         <button type="button" id="syncTimeButton">Sync Time Now</button>
@@ -1394,6 +1398,7 @@
     }
 
     function updateFormWithSettings(settings) {
+      fillZoneList(settings.time_zone || "");
       for (const key in settings) {
         const el = document.getElementById(key);
         if (!el) continue;
@@ -1428,6 +1433,8 @@
       for (const id of ["clock_name", "idle_screen", "feat_timer", "feat_stopwatch"]) {
         document.getElementById(id).disabled = !known("clock_name");
       }
+      document.getElementById("time_zone").disabled = !known("time_zone");
+      showTimezoneSummary();
       showSecondaryUse();
       if (Array.isArray(settings.alarms)) showAlarms(settings.alarms);
       document.getElementById("alarmOld").classList.toggle("hidden", known("alarms"));
@@ -1451,7 +1458,7 @@
       const hhmm = (h, m) => String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
       const text = {};
       // the clock's room temperature estimate (from its own sensors, so roughly) next to its time
-      text.time = clockTimeText() + (clockRoomTemp === null || !clockTime ? "" : " \u00a0 ~" + fmtTemp(clockRoomTemp));
+      text.time = clockTimeText() + (clockTime && activeZone() ? " " + zoneCity(activeZone()) : "") + (clockRoomTemp === null || !clockTime ? "" : " \u00a0 ~" + fmtTemp(clockRoomTemp));
       const theme = THEMES[themeSelect.value];
       text.colors = theme ? theme.name.replace(/ \(.*\)/, "") : "Custom";
       text.brightness = on("auto_brightness") ? "Automatic" : "Fixed levels";
@@ -1777,6 +1784,7 @@
       if (known("temp_fahrenheit")) settings.temp_fahrenheit = tempF;
       if (known("clock_name")) {
         settings.clock_name = document.getElementById("clock_name").value.trim().slice(0, 20);
+        if (known("time_zone")) settings.time_zone = document.getElementById("time_zone").value;
         settings.idle_screen = document.getElementById("idle_screen").value;
         settings.clock_features = ["timer", "stopwatch"].filter(f => document.getElementById("feat_" + f).checked);
       }
@@ -1884,32 +1892,51 @@
     const EPOCH_2000 = Date.UTC(2000, 0, 1);
     const TABLE_YEARS = 20;
 
-    function offsetAt(ms) {
-      return -new Date(ms).getTimezoneOffset();  // minutes east of UTC
+    // zone "" = this computer's; else an IANA name such as "Asia/Shanghai" (a clock can show another place's time)
+    const zoneFormats = {};
+    function offsetAt(ms, zone = "") {
+      if (!zone) return -new Date(ms).getTimezoneOffset();  // minutes east of UTC
+      const f = zoneFormats[zone] = zoneFormats[zone] || new Intl.DateTimeFormat("en-US", {
+        timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+        hour: "numeric", minute: "numeric", second: "numeric" });
+      const p = {};
+      f.formatToParts(new Date(ms)).forEach(x => p[x.type] = x.value);
+      const local = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+      return Math.round((local - Math.floor(ms / 1000) * 1000) / 60000);
     }
+    const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    function zoneValid(zone) {
+      try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); return true; } catch (e) { return false; }
+    }
+    // the zone of the clock being set up: its "Time zone" choice ("" = this computer's)
+    function activeZone() {
+      const z = document.getElementById("time_zone").value || "";
+      return z && zoneValid(z) ? z : "";
+    }
+    function zoneCity(zone) { return zone ? zone.split("/").pop().replace(/_/g, " ") : ""; }
 
-    function timezoneTable(fromMs = Date.now()) {
+    function timezoneTable(fromMs = Date.now(), zone = activeZone()) {
       const day = 86400000;
       const start = Math.floor(fromMs / 60000) * 60000 - day;
       const end = start + TABLE_YEARS * 365.25 * day;
-      const base = offsetAt(start);
+      const base = offsetAt(start, zone);
       const changes = [];
       let cur = base;
       for (let t = start; t < end; t += day) {
         const next = t + day;
-        const o = offsetAt(next);
+        const o = offsetAt(next, zone);
         if (o === cur) continue;
         let lo = t, hi = next;  // offset(lo) == cur, offset(hi) == o: find the exact minute
         while (hi - lo > 60000) {
           let mid = Math.floor((lo + hi) / 2 / 60000) * 60000;
           if (mid <= lo) mid = lo + 60000;
-          if (offsetAt(mid) === cur) lo = mid; else hi = mid;
+          if (offsetAt(mid, zone) === cur) lo = mid; else hi = mid;
         }
         changes.push([Math.round((hi - EPOCH_2000) / 60000), o]);
         cur = o;
       }
       return {
-        name: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+        name: zone || BROWSER_ZONE,
         offset: base,
         changes: changes.slice(0, 200)
       };
@@ -1923,15 +1950,17 @@
 
     function showTimezoneSummary() {
       const tz = timezoneTable();
-      const now = offsetAt(Date.now());
+      const now = offsetAt(Date.now(), activeZone());
       const nowMin = (Date.now() - EPOCH_2000) / 60000;
       const next = tz.changes.find(c => c[0] > nowMin);
-      document.getElementById("tzName").textContent = (tz.name || "this computer's time zone") + ", " + formatOffset(now);
+      document.getElementById("tzName").textContent = (tz.name || "this computer's time zone") + ", " + formatOffset(now) +
+        (activeZone() ? " (picked under This clock)" : "");
       updateSummaries();
       let text;
       if (next) {
         const when = new Date(EPOCH_2000 + next[0] * 60000);
-        text = "Next change: " + when.toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) +
+        const zoneOpt = activeZone() ? { timeZone: activeZone() } : {};  // in that place's own time
+        text = "Next change: " + when.toLocaleString([], Object.assign({ dateStyle: "medium", timeStyle: "short" }, zoneOpt)) +
                " (to " + formatOffset(next[1]) + "). The clock changes by itself.";
       } else {
         text = "No summer/winter time changes here.";
@@ -1939,6 +1968,27 @@
       document.getElementById("tzSummary").textContent = text;
       return tz;
     }
+
+    // The "Time zone" list: this computer's first, then every zone the browser knows, with its offset now
+    let zoneListFilled = false;
+    function fillZoneList(current) {
+      const sel = document.getElementById("time_zone");
+      if (!zoneListFilled) {
+        zoneListFilled = true;
+        const now = Date.now();
+        sel.add(new Option("This computer (" + (BROWSER_ZONE || "?") + ", " + formatOffset(offsetAt(now)) + ")", ""));
+        const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
+        for (const z of zones) sel.add(new Option(z.replace(/_/g, " ") + " (" + formatOffset(offsetAt(now, z)) + ")", z));
+      }
+      if (current && ![...sel.options].some(o => o.value === current)) sel.add(new Option(current, current));
+    }
+    fillZoneList("");
+    // a new zone takes effect at once: the clock gets that zone's table (the setting itself is saved as usual)
+    document.getElementById("time_zone").addEventListener("change", () => {
+      showTimezoneSummary();
+      renderClockBar();
+      if (writer) syncTime(false, true);
+    });
 
     function sleep(ms) {
       return new Promise(r => setTimeout(r, ms));
@@ -1965,7 +2015,7 @@
       document.getElementById("syncStatus").textContent = text;
     }
 
-    async function syncTime(auto) {
+    async function syncTime(auto, zoneChanged = false) {
       if (!writer) {
         alert("Please connect first.");
         return;
@@ -1978,7 +2028,8 @@
         if (reply && reply.ok) {
           const d = reply.diff_s;
           let text;
-          if (d === null || d === undefined) text = "Time set.";
+          if (zoneChanged) text = "Time zone set: " + tz.name + ", " + formatOffset(offsetAt(Date.now(), activeZone())) + ".";
+          else if (d === null || d === undefined) text = "Time set.";
           else if (d === 0) text = "Time checked: the clock was exact.";
           else text = "Time set: the clock was " + Math.abs(d) + " s " + (d > 0 ? "ahead" : "behind") + ".";
           setSyncStatus(text + (auto ? " (automatic)" : ""));
@@ -2109,7 +2160,7 @@
         created: new Date().toISOString(),
         clock: clockInfo,
         settings: lastSettings,
-        timezone: { name: tz.name, offset_now: offsetAt(Date.now()) },
+        timezone: { name: tz.name, offset_now: offsetAt(Date.now(), activeZone()) },
         events: clockEvents,
         detail_log: detailLog
       };
@@ -2432,7 +2483,8 @@
       sideClocks.push(s);
       if (s.settings.auto_time_sync === true && !syncedIds.has(s.id)) {
         syncedIds.add(s.id);
-        const tz = showTimezoneSummary();
+        const zone = s.settings.time_zone && zoneValid(s.settings.time_zone) ? s.settings.time_zone : "";
+        const tz = timezoneTable(Date.now(), zone);  // each clock its own time zone
         const now = await atFullSecond();
         await sideRequest(s, Object.assign({ command: "set_timezone" }, tz, tmFields(now, true)));
       }
@@ -2496,7 +2548,9 @@
       const sel = document.getElementById("clockPicker");
       const list = allClocks();
       sel.innerHTML = "";
-      list.forEach((c, i) => sel.add(new Option((list.length > 1 ? (i + 1) + ". " : "") + clockName(c.id, c.settings), c.id)));
+      const zoneOf = c => c.active ? activeZone() : (c.settings && c.settings.time_zone) || "";
+      list.forEach((c, i) => sel.add(new Option((list.length > 1 ? (i + 1) + ". " : "") + clockName(c.id, c.settings) +
+        (zoneOf(c) ? " (" + zoneCity(zoneOf(c)) + ")" : ""), c.id)));
       sel.value = activeId() || "";
       sel.disabled = switchingClock || list.length < 2;
       document.getElementById("runSelectedRow").classList.toggle("hidden", list.length < 2);
