@@ -285,7 +285,7 @@
     .alarm-row input[type="time"] { width: 7rem; }
     .alarm-row input.alarm-label { width: 5rem; text-transform: uppercase; }
     .alarm-row select { width: auto; }
-    .alarm-row select.alarm-suggest { width: 6.5rem; }
+    .alarm-row select.alarm-label-pick { width: 11rem; }
     .alarm-row .days { display: flex; gap: 0.15rem; }
     .alarm-row .days label { display: flex; flex-direction: column; align-items: center; font-size: 0.8rem; margin: 0; }
     .alarm-row .days input { margin: 0; }
@@ -612,7 +612,7 @@
         <summary>Alarms and reminders <span class="summary-value" data-summary="alarms"></span></summary>
         <p class="note">Kept on the clock: they work without the computer. An <b>alarm</b> beeps for up to a minute:
           press any button to snooze 5 minutes, hold a button 2 seconds to stop it. A <b>reminder</b> beeps once.
-          The label (up to 4 letters, type your own or pick one; K, V, X and Z cannot be shown) glows amber on the clock. No days ticked: rings once.</p>
+          Its label glows amber on the clock: pick one that reads well, or "Own text…" for up to 4 letters (K, V, X and Z cannot be shown). No days ticked: rings once.</p>
         <p class="note hidden" id="alarmOld">This clock's firmware has no alarms yet. Update it (below) first.</p>
         <div id="alarmList"></div>
         <div class="control-row"><button type="button" class="ctl" id="addAlarm">Add alarm or reminder</button></div>
@@ -1612,9 +1612,12 @@
         '<input type="checkbox" class="alarm-on" title="On">' +
         '<input type="time" class="alarm-time" required>' +
         '<select class="alarm-kind"><option value="alarm">Alarm</option><option value="reminder">Reminder</option></select>' +
-        '<input type="text" class="alarm-label" maxlength="4" placeholder="label" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
-        '<select class="alarm-suggest" title="Labels that read well on the clock"><option value="">pick\u2026</option>' +
-          ALARM_SUGGESTIONS.map(([w, what]) => '<option value="' + w + '">' + w + ' \u2013 ' + what + '</option>').join("") + '</select>' +
+        // the label: one dropdown; "Own text…" shows a box for up to 4 letters of your own
+        '<select class="alarm-label-pick" title="Shown on the clock while it rings">' +
+          '<option value="">no label (the time)</option>' +
+          ALARM_SUGGESTIONS.map(([w, what]) => '<option value="' + w + '">' + w + ' \u2013 ' + what + '</option>').join("") +
+          '<option value="*">Own text\u2026</option></select>' +
+        '<input type="text" class="alarm-label hidden" maxlength="4" placeholder="4 letters" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
         '<span class="days">' + DAY_LETTERS.map((d, i) =>
           '<label>' + d + '<input type="checkbox" class="alarm-day" data-day="' + i + '"></label>').join("") + '</span>' +
         '<button type="button" class="alarm-try">Try</button>' +
@@ -1623,18 +1626,25 @@
       row.querySelector(".alarm-on").checked = a.on !== false;
       row.querySelector(".alarm-time").value = a.time || "07:00";
       row.querySelector(".alarm-kind").value = a.kind || "alarm";
-      const label = row.querySelector(".alarm-label");
-      label.value = a.label || "";
+      const label = row.querySelector(".alarm-label"), pick = row.querySelector(".alarm-label-pick");
+      label.value = (a.label || "").toUpperCase();
+      const known = label.value === "" || ALARM_SUGGESTIONS.some(([w]) => w === label.value);
+      pick.value = known ? label.value : "*";
       const checkLabel = () => label.setCustomValidity(ALARM_LABEL_RE.test(label.value) ? "" : "K, V, X and Z cannot be shown on the clock");
+      const showOwn = () => label.classList.toggle("hidden", pick.value !== "*");
       label.addEventListener("input", checkLabel);
-      const suggest = row.querySelector(".alarm-suggest");
-      suggest.addEventListener("change", () => {
-        if (!suggest.value) return;
-        label.value = suggest.value;
+      pick.addEventListener("change", () => {
+        if (pick.value === "*") {
+          label.value = "";
+          showOwn();
+          label.focus();
+        } else {
+          label.value = pick.value;
+          showOwn();
+        }
         checkLabel();
-        suggest.value = "";  // stays "pick…": it fills the label, it is not a setting itself
-        label.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      showOwn();
       checkLabel();
       const days = a.days || "1111111";
       row.querySelectorAll(".alarm-day").forEach(c => c.checked = days[c.dataset.day] === "1");
