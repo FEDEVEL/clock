@@ -1611,6 +1611,7 @@
           '<label>' + d + '<input type="checkbox" class="alarm-day" data-day="' + i + '"></label>').join("") + '</span>' +
         '<button type="button" class="alarm-try">Try</button>' +
         '<button type="button" class="alarm-remove" title="Remove">\u2715</button>';
+      row.querySelector(".alarm-try").textContent = alarmRingingNow ? "Stop" : "Try";
       row.querySelector(".alarm-on").checked = a.on !== false;
       row.querySelector(".alarm-time").value = a.time || "07:00";
       row.querySelector(".alarm-kind").value = a.kind || "alarm";
@@ -1625,11 +1626,9 @@
         row.remove();
         document.getElementById("settingsForm").dispatchEvent(new Event("change"));
       });
-      row.querySelector(".alarm-try").addEventListener("click", async () => {
-        if (!writer) return;
-        const r = await request({ command: "alarm", action: "try", entry: readAlarm(row) });
-        if (r && r.ok) setAlarmState(r);
-      });
+      // Try rings it on the clock now; while something rings, the button stops it
+      row.querySelector(".alarm-try").addEventListener("click", () => alarmCommand(
+        alarmRingingNow ? { command: "alarm", action: "stop" } : { command: "alarm", action: "try", entry: readAlarm(row) }));
       return row;
     }
     function readAlarm(row) {
@@ -1676,22 +1675,40 @@
       const when = days === 0 ? "today" : days === 1 ? "tomorrow" : best.t.toLocaleDateString("en-GB", { weekday: "long" });
       return "Next: " + best.a.time + (best.a.label ? " " + best.a.label.toUpperCase() : "") + ", " + when;
     }
-    let alarmWasOff = true;
-    function setAlarmState(a) {
+    let alarmWasOff = true, alarmRingingNow = false, alarmCmdAt = 0;
+    function setAlarmState(a, fromCommand) {
+      // a status poll sent just before an alarm command may answer after it: ignore it for a moment
+      if (fromCommand) alarmCmdAt = Date.now();
+      else if (Date.now() - alarmCmdAt < 2500) return;
       const ringing = a && a.state && a.state !== "off";
+      alarmRingingNow = !!ringing;
+      document.querySelectorAll(".alarm-try").forEach(b => b.textContent = ringing ? "Stop" : "Try");
       // a "once" alarm switches itself off when it rings: read the settings again, so a later save
       // from this page does not switch it back on
-      if (ringing && alarmWasOff && writer && !unsavedChanges()) send({ command: "get_settings" });
+      const saved = lastSettings && Array.isArray(lastSettings.alarms) ? lastSettings.alarms[a && a.index] : null;
+      if (ringing && alarmWasOff && saved && saved.days === "0000000" && writer && !unsavedChanges()) {
+        send({ command: "get_settings" });
+      }
       alarmWasOff = !ringing;
       document.getElementById("alarmRinging").classList.toggle("hidden", !ringing);
       if (!ringing) return;
       document.getElementById("alarmState").textContent = (a.kind === "reminder" ? "reminder " : "") + (a.label || "") +
         (a.state === "snoozed" ? " \u2013 snoozed" + (a.seconds != null ? ", rings again in " + fmtWords(a.seconds) : "") : " \u2013 ringing");
     }
-    document.querySelectorAll("[data-alarm]").forEach(b => b.addEventListener("click", async () => {
-      const r = await request({ command: "alarm", action: b.dataset.alarm });
-      if (r && r.ok) setAlarmState(r);
-    }));
+    // one alarm command at a time: two at once could get each other's answers
+    let alarmBusy = false;
+    async function alarmCommand(obj) {
+      if (!writer || alarmBusy) return;
+      alarmBusy = true;
+      try {
+        const r = await request(obj, 5000);
+        if (r && r.ok) setAlarmState(r, true);
+      } finally {
+        alarmBusy = false;
+      }
+    }
+    document.querySelectorAll("[data-alarm]").forEach(b =>
+      b.addEventListener("click", () => alarmCommand({ command: "alarm", action: b.dataset.alarm })));
 
     function collectSettings() {
       const numericIds = [
