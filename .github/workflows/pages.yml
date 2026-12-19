@@ -34,7 +34,11 @@ jobs:
         working-directory: Software
         run: |
           pip install pytest
-          python -m pytest -q
+          set +e  # the step's shell stops at the first error; the annotations come first
+          # failed tests also become annotations (readable on the run's page without the full log)
+          python -m pytest -q -rf 2>&1 | tee pytest.log; status=${PIPESTATUS[0]}
+          grep -E "^(FAILED|ERROR) " pytest.log | head -20 | sed 's/^/::error::/' || true
+          exit $status
       - name: Build the site
         working-directory: Software
         run: |
