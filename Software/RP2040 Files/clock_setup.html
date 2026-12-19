@@ -562,16 +562,16 @@
           <input type="text" id="clock_name" maxlength="20" placeholder="e.g. Desk">
         </div>
         <div class="setting-row">
-          <label for="idle_screen">When idle, show<span class="hint" data-text="What the clock shows while none of its features (timer, stopwatch) runs. Calendar: day of the month and the weekday number, e.g. 19 d6 = the 19th, Saturday (Monday = d1)."></span></label>
+          <label for="idle_screen">Default use<span class="hint" data-text="What the clock shows normally, while none of its secondary uses (timer, stopwatch) runs. Off: the clock stays dark. Calendar: day of the month and the weekday number, e.g. 19 d6 = the 19th, Saturday (Monday = d1)."></span></label>
           <select id="idle_screen">
-            <option value="time">the time</option>
-            <option value="calendar">the calendar (19 d6)</option>
-            <option value="thermometer">the room temperature</option>
-            <option value="off">nothing (dark)</option>
+            <option value="time">Time</option>
+            <option value="calendar">Calendar (19 d6)</option>
+            <option value="thermometer">Room temperature</option>
+            <option value="off">Off</option>
           </select>
         </div>
         <div class="setting-row">
-          <label>Use for<span class="hint" data-text="With several clocks connected: a timer or stopwatch started on this page runs on every clock ticked for it, and the clock shows it while it runs. If no clock is ticked, it runs on the clock picked at the top. The order of the list at the top decides which clock shows what when more is running than there are clocks."></span></label>
+          <label>Secondary use as<span class="hint" data-text="With several clocks connected: a timer or stopwatch started on this page runs on every clock ticked for it, and the clock shows it instead of its default use while it runs. If no clock is ticked, it runs on the clock picked at the top. The order of the list at the top decides which clock shows what when more is running than there are clocks."></span></label>
           <span class="feature-ticks">
             <label><input type="checkbox" id="feat_timer"> timer</label>
             <label><input type="checkbox" id="feat_stopwatch"> stopwatch</label>
@@ -1419,8 +1419,8 @@
       text.update = updateSummaryText;
       const idle = val("idle_screen").selectedOptions[0];
       const feats = ["timer", "stopwatch"].filter(f => on("feat_" + f));
-      text.role = (val("clock_name").value.trim() || "No name") + ", idle: " + (idle ? idle.textContent.replace(/ \(.*\)/, "") : "") +
-                  (feats.length ? ", for " + feats.join(" + ") : "");
+      text.role = (val("clock_name").value.trim() || "No name") + ", " + (idle ? idle.textContent.replace(/ \(.*\)/, "") : "") +
+                  (feats.length ? " + " + feats.join(" + ") : "");
       renderControl();
       document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
       drawTempBar();
@@ -2022,7 +2022,7 @@
     // ================================================================ Several clocks
     // The page sets up one clock at a time: the one picked at the top ("active"). Other connected clocks
     // stay open in the background. A timer or stopwatch goes to every clock that has it ticked under
-    // "This clock > Use for" (none ticked: the active clock), and the page decides what each clock shows:
+    // "This clock > Secondary use as" (none ticked: the active clock), and the page decides what each clock shows:
     // every running feature on at least one clock; the order of the list is the priority (the first
     // clock keeps the feature that started first); a timer that has run out comes first.
     // (its variables are at the top of the script: the page uses them from the start)
