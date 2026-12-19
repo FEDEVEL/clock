@@ -135,7 +135,7 @@
     }
 
     .hidden {
-      display: none;
+      display: none !important;  /* also over .setting-row and other display rules */
     }
 
     details {
@@ -1758,7 +1758,11 @@
     function unsavedChanges() {
       if (!writer || !lastSettings) return false;
       const now = collectSettings();
-      const same = (a, b) => typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : String(a) === String(b);
+      // lists and objects by value: the clock may send an object's keys in another order
+      const canon = v => Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
+        : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}"
+        : JSON.stringify(v);
+      const same = (a, b) => typeof a === "object" ? canon(a) === canon(b) : String(a) === String(b);
       return Object.keys(now).some(k => k in lastSettings && !same(now[k], lastSettings[k]));
     }
     function setSaveStatus(text, kind) {
