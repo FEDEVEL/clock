@@ -4,7 +4,8 @@ Alarms and reminders, set on the setup page and kept in the settings (setting "a
 work without a computer and survive a power cut.
 
 Each entry: {"time": "07:00", "days": "1111100" (Monday..Sunday; "0000000" = once),
-             "kind": "alarm" | "reminder", "label": "UP" (0-4 characters), "on": true}
+             "kind": "alarm" | "reminder", "label": "UP" (0-4 characters), "on": true,
+             "delete": false (a "once" entry: deleted after it rang instead of switched off)}
 
 - A reminder beeps once and its label breathes 3 times (~6 s), then the clock goes back.
 - An alarm beeps and breathes until it is stopped or snoozed, at most RING_S seconds.
@@ -15,7 +16,7 @@ Each entry: {"time": "07:00", "days": "1111100" (Monday..Sunday; "0000000" = onc
   applies as always. No label: the alarm time is shown.
 - The night mute (timer) does not apply: an alarm is set on purpose.
 - An alarm missed while the clock was off does not ring late. A "once" entry switches itself off
-  after it rang. Each entry rings at most once per day (a summer/winter time change can repeat an hour).
+  after it rang, or is deleted ("delete": true), so one-off reminders don't pile up. Each entry rings at most once per day (a summer/winter time change can repeat an hour).
 """
 import math
 
@@ -57,7 +58,10 @@ def check_alarms(value):
         on = a.get("on", True)
         if not isinstance(on, bool):
             raise ValueError(where + "on must be true or false")
-        out.append({"time": t, "days": days, "kind": kind, "label": label, "on": on})
+        delete = a.get("delete", False)  # a "once" entry: deleted after it rang (else switched off)
+        if not isinstance(delete, bool):
+            raise ValueError(where + "delete must be true or false")
+        out.append({"time": t, "days": days, "kind": kind, "label": label, "on": on, "delete": delete})
     return out
 
 
@@ -89,6 +93,13 @@ class Alarms:
         self.alarms = alarms
         self.rang_on = {}
 
+    def removed(self, index, alarms):
+        """Entry 'index' was deleted from the settings: the later ones move up one place."""
+        self.alarms = alarms
+        self.rang_on = {(i - 1 if i > index else i): d for i, d in self.rang_on.items() if i != index}
+        if self.index is not None and self.index > index:
+            self.index -= 1
+
     # ------------------------------------------------------------ time
     def update(self, t):
         """Call often; t = local time (or None)."""
@@ -113,6 +124,7 @@ class Alarms:
         self.last_minute = minute
         hhmm = "{:02d}:{:02d}".format(t.hour, t.min)
         day = minute[:3]
+        done = []  # "once" entries that rang: handled after the loop (deleting one moves the later ones)
         for i, a in enumerate(self.alarms):
             if not a["on"] or a["time"] != hhmm or self.rang_on.get(i) == day:
                 continue
@@ -122,7 +134,10 @@ class Alarms:
             self.rang_on[i] = day
             if self.state == "off":   # one at a time; another one in the same minute is skipped
                 self.start(i)
-            if once and self.on_once_done is not None:
+            if once:
+                done.append(i)
+        if self.on_once_done is not None:
+            for i in reversed(done):
                 self.on_once_done(i)
 
     def start(self, index, entry=None):

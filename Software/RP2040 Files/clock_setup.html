@@ -612,7 +612,7 @@
         <summary>Alarms and reminders <span class="summary-value" data-summary="alarms"></span></summary>
         <p class="note">Kept on the clock: they work without the computer. An <b>alarm</b> beeps for up to a minute:
           press any button to snooze 5 minutes, hold a button 2 seconds to stop it. A <b>reminder</b> beeps once.
-          Its label glows amber on the clock: pick one that reads well, or "Own text…" for up to 4 letters (K, V, X and Z cannot be shown). No days ticked: rings once.</p>
+          Its label glows amber on the clock: pick one that reads well, or "Own text…" for up to 4 letters (K, V, X and Z cannot be shown). No day ticked: it rings once, then it is switched off or deleted (your choice).</p>
         <p class="note hidden" id="alarmOld">This clock's firmware has no alarms yet. Update it (below) first.</p>
         <div id="alarmList"></div>
         <div class="control-row"><button type="button" class="ctl" id="addAlarm">Add alarm or reminder</button></div>
@@ -1620,6 +1620,9 @@
         '<input type="text" class="alarm-label hidden" maxlength="4" placeholder="4 letters" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
         '<span class="days">' + DAY_LETTERS.map((d, i) =>
           '<label>' + d + '<input type="checkbox" class="alarm-day" data-day="' + i + '"></label>').join("") + '</span>' +
+        // no day ticked: it rings once; then it is switched off (kept for later) or deleted
+        '<select class="alarm-once hidden" title="No day ticked: it rings once">' +
+          '<option value="keep">once, then off</option><option value="delete">once, then delete</option></select>' +
         '<button type="button" class="alarm-try">Try</button>' +
         '<button type="button" class="alarm-remove" title="Remove">\u2715</button>';
       row.querySelector(".alarm-try").textContent = alarmRingingNow ? "Stop" : "Try";
@@ -1648,6 +1651,11 @@
       checkLabel();
       const days = a.days || "1111111";
       row.querySelectorAll(".alarm-day").forEach(c => c.checked = days[c.dataset.day] === "1");
+      const onceSel = row.querySelector(".alarm-once");
+      onceSel.value = a.delete ? "delete" : "keep";
+      const showOnce = () => onceSel.classList.toggle("hidden", [...row.querySelectorAll(".alarm-day")].some(c => c.checked));
+      row.querySelectorAll(".alarm-day").forEach(c => c.addEventListener("change", showOnce));
+      showOnce();
       row.querySelector(".alarm-remove").addEventListener("click", () => {
         row.remove();
         document.getElementById("settingsForm").dispatchEvent(new Event("change"));
@@ -1664,6 +1672,7 @@
         kind: row.querySelector(".alarm-kind").value,
         label: row.querySelector(".alarm-label").value.toUpperCase().slice(0, 4),
         on: row.querySelector(".alarm-on").checked,
+        delete: ![...row.querySelectorAll(".alarm-day")].some(c => c.checked) && row.querySelector(".alarm-once").value === "delete",
       };
     }
     function readAlarms() { return [...alarmList.querySelectorAll(".alarm-row")].map(readAlarm); }
@@ -1789,7 +1798,10 @@
         : v && typeof v === "object" ? "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}"
         : JSON.stringify(v);
       const same = (a, b) => typeof a === "object" ? canon(a) === canon(b) : String(a) === String(b);
-      return Object.keys(now).some(k => k in lastSettings && !same(now[k], lastSettings[k]));
+      // an alarm without "delete" (firmware before it) means: keep it
+      const alarms = v => Array.isArray(v) ? v.map(x => Object.assign({ delete: false }, x)) : v;
+      return Object.keys(now).some(k => k in lastSettings &&
+        !(k === "alarms" ? same(alarms(now[k]), alarms(lastSettings[k])) : same(now[k], lastSettings[k])));
     }
     function setSaveStatus(text, kind) {
       const el = document.getElementById("saveStatus");

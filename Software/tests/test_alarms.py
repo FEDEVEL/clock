@@ -189,3 +189,32 @@ def test_dst_repeat_hour_rings_once(make_emu):
     cmd(emu, {"command": "alarm", "action": "stop"})
     emu.run(2 * 3600)
     assert emu.beeps(since=first + 70) == []
+
+
+def test_once_with_delete_disappears_after_ringing(make_emu):
+    """One-off reminders don't pile up: "delete" removes the entry once it rang; the others stay in order."""
+    once = dict(alarm(days="0000000", kind="reminder", label="TEA"), delete=True)
+    emu = boot(make_emu, [alarm(time="06:00", label="UP"), once, alarm(time="07:01", label="BUS")])
+    emu.run(15)
+    st = cmd(emu, {"command": "status"})["alarm"]
+    assert st["state"] == "ringing" and st["label"] == "TEA"  # it still rings in full
+    assert [a["label"] for a in stored_alarms(emu)] == ["UP", "BUS"]
+    assert [a["label"] for a in emu.stored_settings()["alarms"]] == ["UP", "BUS"]
+    emu.run(60)  # 07:01: the entry that moved up one place still rings
+    st = cmd(emu, {"command": "status"})["alarm"]
+    assert st["state"] == "ringing" and st["label"] == "BUS"
+
+
+def test_two_once_alarms_in_the_same_minute_both_go(make_emu):
+    a = dict(alarm(days="0000000", label="TEA"), delete=True)
+    b = dict(alarm(days="0000000", label="CALL"), delete=False)
+    emu = boot(make_emu, [a, b, alarm(time="09:00")])
+    emu.run(15)
+    got = stored_alarms(emu)
+    assert [(x["label"], x["on"]) for x in got] == [("CALL", False), ("", True)]
+
+
+def test_delete_must_be_true_or_false(make_emu):
+    emu = boot(make_emu, [])
+    r = ask(emu, {"command": "set_settings", "alarms": [dict(alarm(), delete="yes")]}, "ok")
+    assert r["ok"] is False

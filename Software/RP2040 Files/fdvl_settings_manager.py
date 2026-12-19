@@ -327,13 +327,20 @@ class SettingsManager:
         self.store.set_settings({k: v for k, v in settings.to_dict().items() if d.get(k) != v})
 
     def alarm_once_done(self, index):
-        """A "once" alarm rang: switch it off and save (the page shows it off)."""
+        """A "once" alarm rang: switch it off, or delete it if it says so, and save (the page shows it)."""
         d = self.loaded_settings.to_dict()
         if index < len(d["alarms"]):
-            d["alarms"][index]["on"] = False
+            delete = d["alarms"][index]["delete"]
+            if delete:
+                d["alarms"].pop(index)
+            else:
+                d["alarms"][index]["on"] = False
             self.loaded_settings = Settings(d)
             if self.alarms is not None:
-                self.alarms.alarms = self.loaded_settings.alarms  # keep rang_on: no second ring today
+                if delete:
+                    self.alarms.removed(index, self.loaded_settings.alarms)
+                else:
+                    self.alarms.alarms = self.loaded_settings.alarms  # keep rang_on: no second ring today
             try:
                 self.save_settings(self.loaded_settings)
             except Exception as e:
