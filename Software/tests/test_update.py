@@ -268,3 +268,17 @@ def test_the_update_state_survives_a_store_rewrite():
         s.add_event('{"kind": "x", "i": %d}' % i)
     assert s.rewrites > 1
     assert mod.Store(nvm).update == {"active": "fw_b", "trial": None}
+
+
+def test_an_update_cut_off_mid_file_can_be_started_again(make_emu):
+    """2026-12-19: an update cut off after its first chunk left that file open; the retry deleted the
+    folder under it and every write failed with EIO until the clock restarted."""
+    emu = boot(make_emu)
+    files = release("v2")
+    assert begin(emu, files, "v2")["ok"]
+    c = files["fdvl_main.py"][:2048]
+    r = cmd(emu, {"command": "update_write", "name": "fdvl_main.py", "offset": 0,
+                  "data": base64.b64encode(c).decode(), "crc": zlib.crc32(c)})
+    assert r["ok"] and r["written"] == len(c)
+    r = upload(emu, files, "v2")                 # the tool gave up and starts over
+    assert r["ok"] and r["restart"], r

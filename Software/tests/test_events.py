@@ -130,7 +130,7 @@ def test_power_cut_soon_after_start_measures_the_gap_from_that_start(make_emu):
 def test_boot_event_is_written_only_after_the_start_up(make_emu):
     # A power dip in the first seconds must not hit a store write (it could lose the settings)
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0))
-    emu.run(5)
+    emu.run(4)  # the emulated clock starts at 5 s uptime; written from 10 s (not right at the edge)
     assert not any(e["event"] == "boot" for e in emu.stored_events())
     emu.send({"command": "get_events"})
     emu.run(0.3)

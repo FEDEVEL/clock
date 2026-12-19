@@ -158,6 +158,13 @@ class Updater:
             raise ValueError("fdvl_main is missing")
         if total > MAX_TOTAL:
             raise ValueError("firmware too large")
+        # An update cut off in the middle (2026-12-19: another tool took the port) left its file open;
+        # deleting the folder under an open file made every later write fail with EIO until a restart.
+        try:
+            self._close_file()
+        except OSError:
+            pass
+        self.job = None
         folder = self.target()
         st = self.state()
         if st.get("trial") == folder:  # an earlier update that never started

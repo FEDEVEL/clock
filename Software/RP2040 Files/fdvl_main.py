@@ -361,6 +361,12 @@ def main(slot=""):
     from fdvl_roomtemp import RoomTemp, SETTLE_MS
     from fdvl_display import led_ma
     room = RoomTemp()
+    try:
+        saved = rtc.read_room_state()
+        if saved is not None and room.restore(saved[1], saved[0]):
+            print("Room model: continued, off {} s".format(saved[0]))
+    except Exception as e:
+        print_error(e)
 
     def update_room_temp(now, estimate):
         """LED power into the room-temperature model; every 30 s a new estimate for the display."""
@@ -375,7 +381,8 @@ def main(slot=""):
                 cpu = None
             est = room.estimate(rtc.read_temperature(), cpu)
             display.room_estimate = est
-            display.set_room_temp(est if now >= SETTLE_MS else None)  # color only once settled
+            display.set_room_temp(est if now >= SETTLE_MS or room.restored else None)  # color once settled
+        rtc.write_room_state(room.state())  # every 10 s: a restart continues from here
 
     def loop_once():
         events.update()  # writes the boot event once the start-up is over

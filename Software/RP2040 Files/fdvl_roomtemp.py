@@ -14,8 +14,9 @@ import math
 
 TAU_S = 720
 BASE_W = 0.4675
-# A restart of a WARM clock looks like a cold start to the model (estimate too warm for a while),
-# so the color waits until the filter has caught up (45 min = 3.75 x TAU: 98 %).
+# A restart of a WARM clock would look like a cold start to the model (estimate too warm for a while).
+# The state is kept in the RTC's battery-backed RAM (restore()), so normally it continues; only
+# without a saved state (new RTC battery) the color waits until the filter caught up (45 min = 98 %).
 SETTLE_MS = 45 * 60 * 1000
 RTC_COEF = (9.66, 9.42, 3.57)   # cB, cL, cR  (°C per W)
 CPU_COEF = (5.86, 7.65, 5.26)
@@ -27,6 +28,19 @@ class RoomTemp:
         self.left_w = 0.0
         self.right_w = 0.0
         self._ms = None
+        self.restored = False
+
+    def restore(self, powers, off_s):
+        """Continue from the state saved before a restart: the board cooled for off_s seconds since."""
+        if off_s < 0 or off_s > 7 * 86400:
+            return False  # the time was changed in between, or a very old state: start cold
+        k = math.exp(-off_s / TAU_S)
+        self.base_w, self.left_w, self.right_w = (min(max(w, 0.0), 5.0) * k for w in powers)
+        self.restored = True
+        return True
+
+    def state(self):
+        return self.base_w, self.left_w, self.right_w
 
     def update(self, left_w, right_w, now_ms):
         """Feed the LED power (W) of the last few seconds; the clock's own power is added here."""

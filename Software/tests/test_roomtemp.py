@@ -141,3 +141,49 @@ def test_tint_keeps_away_from_timer_and_stopwatch_colors():
     stopped = m.hue_of(m.tint((0, 120, 140), 30, 22, 2, (green, blue)))
     free = m.hue_of(m.tint((0, 120, 140), 30, 22, 2))
     assert free < green < stopped                                             # without: it goes past green
+
+
+def test_restore_continues_warm_and_cools_while_off():
+    m = rt()
+    r = m.RoomTemp()
+    assert r.restore((0.4675, 0.6, 0.3), 0) and r.restored
+    warm = r.estimate(30.0, None)
+    assert warm < 30.0 - 10                                   # the board's own heat is subtracted at once
+    r2 = m.RoomTemp()
+    r2.restore((0.4675, 0.6, 0.3), m.TAU_S)                   # off for one time constant: 37 % left
+    assert abs((30.0 - r2.estimate(30.0, None)) - 0.368 * (30.0 - warm)) < 0.05
+    for bad in (-5, 8 * 86400):                               # time changed / very old: cold start
+        r3 = m.RoomTemp()
+        assert not r3.restore((0.4675, 0.6, 0.3), bad) and not r3.restored
+        assert r3.estimate(30.0, None) == 30.0
+
+
+def _warm_clock(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, 0),
+                   settings=settings(temp_color_enabled=True, display_default_color="120,0,210",
+                                     display_stopwatch_color="255,110,10"))  # blue would stop the cold tint
+    emu.hw.rtc.regs[0x1A], emu.hw.rtc.regs[0x1B] = 15, 0
+    for _ in range(6):                                        # 1 h in steps (FirmwareHang guard)
+        emu.run(600)
+    return emu
+
+
+def test_restart_continues_the_estimate(make_emu):
+    """2026-12-19: after a firmware update the estimate read ~30 °C (board warm, model cold)."""
+    emu = _warm_clock(make_emu)
+    before = status(emu)["room_temp"]
+    assert before < 15 - 5                                    # an hour of heat subtracted
+    emu.power_cycle(off_seconds=5)
+    emu.run(35)
+    after = status(emu)["room_temp"]
+    assert abs(after - before) < 0.3                          # continued, not a cold start (would be 15)
+    assert emu.display.color != (120, 0, 210)                 # and the tint needs no 45 min wait
+
+
+def test_long_off_restarts_cool(make_emu):
+    emu = _warm_clock(make_emu)
+    before = status(emu)["room_temp"]
+    emu.power_cycle(off_seconds=3 * 3600)                     # the board cooled down meanwhile
+    emu.run(35)
+    after = status(emu)["room_temp"]
+    assert 15 - after < 0.02 * (15 - before)

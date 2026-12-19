@@ -625,6 +625,8 @@ def make_modules(emu):
         emu.fs_check_writable()
         if path not in hw.fs:
             raise OSError(2, "No such file/directory")
+        if emu.open_writers.get(path):
+            emu.fs_eio = True
         del hw.fs[path]
 
     def rename(a, b):
@@ -695,10 +697,24 @@ class VirtualBinaryFile(io.BytesIO):
         self._boot = emu.boots
         if "a" in mode:
             self.seek(0, io.SEEK_END)
+        self._writer = any(c in mode for c in "wa+")
+        if self._writer:
+            emu.open_writers[path] = emu.open_writers.get(path, 0) + 1
+
+    def write(self, data):
+        if self._emu.fs_eio and self._boot == self._emu.boots:
+            raise OSError(5, "Input/output error")
+        return super().write(data)
 
     def close(self):
         # A file still open at a power cut or restart is lost with that start: it must not write
         # later (Python closes it when it is collected, at an unpredictable time).
+        if not self.closed and self._writer and self._boot == self._emu.boots:
+            n = self._emu.open_writers.get(self._path, 0)
+            if n > 1:
+                self._emu.open_writers[self._path] = n - 1
+            else:
+                self._emu.open_writers.pop(self._path, None)
         if not self.closed and any(c in self._mode for c in "wa+") and self._boot == self._emu.boots:
             self._emu.hw.fs[self._path] = self.getvalue()
         super().close()

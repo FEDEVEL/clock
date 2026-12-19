@@ -79,6 +79,10 @@ class Emulator:
         self.watchdog_deadline = None
         self.phase = "off"
         self.boots = 0  # firmware starts so far: a file left open by an earlier start never writes
+        # Like the clock's drive: a file deleted while still open for writing breaks later writes
+        # (EIO) until the next start (seen 2026-12-19 on a retried update).
+        self.open_writers = {}
+        self.fs_eio = False
         self.history = []  # (t, DisplayState) whenever the shown picture changes
         self.notes = []
         self.crashes = []  # (t, formatted traceback) for every unhandled firmware exception
@@ -219,6 +223,8 @@ class Emulator:
     # ================================================================ firmware thread
     def _start_firmware(self):
         self.boots += 1
+        self.open_writers = {}
+        self.fs_eio = False
         # Fresh hand-over signals: a stopped thread releases _ctl_sem once more on its way out,
         # which made the next run() return without advancing time after a power cycle.
         self._fw_sem = threading.Semaphore(0)

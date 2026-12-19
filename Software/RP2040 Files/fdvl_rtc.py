@@ -392,6 +392,8 @@ class RTC:
     STATUS_PFAIL = 0x20   # supply fell below the power-fail threshold (2.4 V by default)
     RAM_START = 0x22      # 64 bytes, kept while the RTC runs on its battery
     HEARTBEAT_MAGIC = 0xC1
+    ROOM_OFFSET = 8       # room-temperature model state after the heartbeat (magic, time, 3 x mW)
+    ROOM_MAGIC = 0xC2
 
     def _read_regs(self, reg, n):
         if not self.i2c.try_lock():
@@ -429,6 +431,26 @@ class RTC:
         data = bytes([self.HEARTBEAT_MAGIC, (t >> 24) & 0xFF, (t >> 16) & 0xFF, (t >> 8) & 0xFF, t & 0xFF,
                       min(255, int(led_ma) // 4), min(255, int(brightness * 255))])
         return self._write_regs(self.RAM_START, data)
+
+    def write_room_state(self, powers) -> bool:
+        """The room model's lagged powers (W), so a restart continues warm (fdvl_roomtemp)."""
+        if self.cached_time is None:
+            return False
+        t = seconds_since_2000(self.cached_time)
+        data = bytearray([self.ROOM_MAGIC, (t >> 24) & 0xFF, (t >> 16) & 0xFF, (t >> 8) & 0xFF, t & 0xFF])
+        for w in powers:
+            mw = max(0, min(65535, int(w * 1000 + 0.5)))
+            data += bytes([mw >> 8, mw & 0xFF])
+        return self._write_regs(self.RAM_START + self.ROOM_OFFSET, data)
+
+    def read_room_state(self):
+        """(seconds since it was written, (base, left, right) in W), or None."""
+        buf = self._read_regs(self.RAM_START + self.ROOM_OFFSET, 11)
+        if buf is None or buf[0] != self.ROOM_MAGIC or self.cached_time is None:
+            return None
+        t = buf[1] << 24 | buf[2] << 16 | buf[3] << 8 | buf[4]
+        powers = tuple((buf[5 + 2 * i] << 8 | buf[6 + 2 * i]) / 1000 for i in range(3))
+        return seconds_since_2000(self.cached_time) - t, powers
 
     def read_heartbeat(self):
         """(rtc seconds since 2000, led_ma, brightness) of the last heartbeat, or None."""
