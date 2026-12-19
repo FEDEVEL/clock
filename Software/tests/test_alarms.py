@@ -187,7 +187,8 @@ def test_dst_repeat_hour_rings_once(make_emu):
             break
     first = emu.t
     cmd(emu, {"command": "alarm", "action": "stop"})
-    emu.run(2 * 3600)
+    for _ in range(12):  # 2 h in steps: one long run counts as a firmware hang on a slow machine
+        emu.run(600)
     assert emu.beeps(since=first + 70) == []
 
 
