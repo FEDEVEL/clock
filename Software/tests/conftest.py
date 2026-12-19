@@ -45,6 +45,7 @@ def settings(**overrides):
     base = {
         "buzzer_frequency": 2300, "buzzer_beep_duration": 0.1, "buzzer_stop_duration": 0.2,
         "buzzer_max_cycles": 3,
+        "auto_brightness": False,  # most tests check the fixed levels; the default is on (test_brightness_everywhere)
         "light_sensor_bright_threshold": 30000, "light_sensor_dark_threshold": 49000,
         "bright_brightness": 0.1, "normal_brightness": 0.05, "dark_brightness": 0.02, "off_brightness": 0.01,
         "display_default_color": "50,100,25", "display_positive_color": "0,255,0",

@@ -654,7 +654,7 @@ class Display:
             if (2, i) not in led_map:
                 self.pixels2[i] = self.OFF.to_tuple()
 
-        self.set_brightness(BrightnessMode.NORMAL)  # Effect uses normal brightness
+        self.set_brightness(self.light_sensor.get_brightness())  # as bright as the clock (was 'normal': far too bright at night)
         self._show(None)
         self._remember("effect", hours, minutes, dots=True)
         self._shown_blank = h_tens == ' '

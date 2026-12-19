@@ -723,6 +723,10 @@
       <details>
         <summary>Sounds <span class="summary-value" data-summary="sounds"></span></summary>
         <div class="setting-row">
+          <label for="buzzer_night_mute">Mute the timer at night<span class="hint" data-text="No timer beeps during the night time (see Night time). A timer that runs out still blinks red. The wake-up and bedtime beeps have their own switches below."></span></label>
+          <input type="checkbox" id="buzzer_night_mute">
+        </div>
+        <div class="setting-row">
           <label for="chime_wake">Beep at the wake-up time<span class="hint" data-text="A short rising chime when the wake-up fill is complete. Only while the wake-up display is on, and only once a day."></span></label>
           <button type="button" class="small-button" data-chime="wake">Play</button>
           <input type="checkbox" id="chime_wake">
@@ -764,7 +768,8 @@
 
 
       <details>
-        <summary>Brightness levels</summary>
+        <summary>Brightness levels <span class="summary-value">only when automatic brightness is off</span></summary>
+        <p class="note">These levels are used only when Automatic brightness (under Brightness) is off.</p>
 
         <div class="setting-row">
           <label>Bright Threshold</label>
@@ -1377,7 +1382,7 @@
                         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled",
                         "bedtime_enabled", "bedtime_window_minutes", "auto_brightness", "brightness_offset",
                         "temp_color_enabled", "temp_color_neutral", "temp_color_span", "developer_mode",
-                        "chime_wake", "chime_bedtime", "chime_volume"]) {
+                        "chime_wake", "chime_bedtime", "chime_volume", "buzzer_night_mute"]) {
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
@@ -1412,7 +1417,8 @@
       text.wake = on("wake_enabled") ? val("wake_time").value : "Off";
       text.bedtime = on("bedtime_enabled") ? val("bedtime_window_minutes").value + " min before the night" : "Off";
       const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
-      text.sounds = beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off";
+      text.sounds = (beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off") +
+                    (on("buzzer_night_mute") ? ", timer quiet at night" : "");
       if (on("temp_color_enabled")) {
         text.colors += clockRoomTemp === null ? ", room color on" : ", room " + fmtTemp(clockRoomTemp);
       }
@@ -1556,7 +1562,7 @@
         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "bedtime_window_minutes",
         "brightness_offset", "temp_color_neutral", "temp_color_span", "chime_volume"
       ];
-      const checkboxIds = ["dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled", "developer_mode", "chime_wake", "chime_bedtime"];
+      const checkboxIds = ["buzzer_night_mute", "dots_always_on", "hour_leading_zero", "keep_color_when_dim", "wake_enabled", "bedtime_enabled", "auto_brightness", "temp_color_enabled", "auto_time_sync", "logging_enabled", "developer_mode", "chime_wake", "chime_bedtime"];
       const settings = {};
       const known = id => !lastSettings || id in lastSettings;  // send only what the firmware knows
 

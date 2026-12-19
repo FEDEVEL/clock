@@ -177,3 +177,14 @@ def test_stopwatch_flow(make_emu):
     emu.press("BOTTOM")
     emu.run(0.3)
     assert screen(emu) == "ClockScreen"
+
+
+@pytest.mark.parametrize("hour, mute, beeps", [(23, True, False), (23, False, True), (12, True, True)])
+def test_night_mute(make_emu, hour, mute, beeps):
+    """"Mute at night": no timer beeps during the night color hours; the overtime still blinks red."""
+    from tests.test_control import cmd
+    emu = make_emu(rtc_time=DT(2026, 12, 19, hour - 1, 0, 0), settings=settings(buzzer_night_mute=mute))
+    emu.run(2)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 2})
+    emu.run(4)
+    assert any(duty > 0 for _, duty, _ in emu.hw.buzzer_log) == beeps

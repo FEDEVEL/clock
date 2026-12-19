@@ -126,7 +126,7 @@ class Settings:
         self.keep_color_when_dim = _flag(json, "keep_color_when_dim", True)
         # Automatic brightness: follows the room light smoothly (fdvl_lightsensor.AUTO_CURVE) instead of
         # the three levels; brightness_offset shifts it in doublings (+1 = twice as bright)
-        self.auto_brightness = _flag(json, "auto_brightness", False)
+        self.auto_brightness = _flag(json, "auto_brightness", True)  # on by default since 2026-12-19
         self.brightness_offset = _number(json, "brightness_offset", 0, -4, 4)
         # Whole-clock current limits (mA); the firmware never goes above 500 / 1000 anyway
         self.current_limit_pc_ma = _number(json, "current_limit_pc_ma", 500, 150, 500, True)
@@ -157,6 +157,8 @@ class Settings:
 
         # Several clocks on one PC (setup page): a name, what the clock shows when none of its features
         # runs (time / calendar "19 d6" / thermometer / off = dark), and the features the page sends to it
+        # No timer beeps during the night color hours (the overtime still blinks); chimes have their own switches
+        self.buzzer_night_mute = _flag(json, "buzzer_night_mute", False)
         self.clock_name = _text(json, "clock_name", "", 20)
         self.idle_screen = _choice(json, "idle_screen", "time", IDLE_SCREENS)
         self.clock_features = _features(json, "clock_features")
@@ -224,6 +226,7 @@ class Settings:
             "chime_bedtime": self.chime_bedtime,
             "chime_volume": self.chime_volume,
 
+            "buzzer_night_mute": self.buzzer_night_mute,
             "clock_name": self.clock_name,
             "idle_screen": self.idle_screen,
             "clock_features": self.clock_features,
@@ -325,6 +328,7 @@ class SettingsManager:
         s = self.loaded_settings
         self.buzzer.set_frequency(s.buzzer_frequency)
         self.buzzer.set_alarm_pattern(s.buzzer_beep_duration, s.buzzer_stop_duration, s.buzzer_max_cycles)
+        self.buzzer.night_mute = s.buzzer_night_mute
         ls = self.light_sensor
         # a start in a dark room can't detect it: then the value detected at an earlier start
         ls.pullup_kohm = s.hw_ldr_pullup_kohm or ls.detected_kohm or ls.remembered_kohm or 10

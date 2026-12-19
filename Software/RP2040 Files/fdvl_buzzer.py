@@ -28,6 +28,7 @@ class Buzzer:
         self.alarm_beep_duration = 0.5
         self.alarm_stop_duration = 0.5
         self.alarm_cycles = 3
+        self.quiet = None       # function: True while the timer alarm must stay silent (night mute)
 
     def set_frequency(self, frequency: int):
         self.buzzer.deinit()
@@ -41,7 +42,10 @@ class Buzzer:
         self.alarm_cycles = cycles
 
     def alarm(self):
-        """Play the alarm pattern from the settings."""
+        """Play the alarm pattern from the settings (not during the night with "mute at night" on: the
+        display still blinks)."""
+        if self.quiet is not None and self.quiet():
+            return
         self.buzz(self.alarm_cycles, [self.alarm_beep_duration, self.alarm_stop_duration])
 
     MAX_TEST_MS = 5000

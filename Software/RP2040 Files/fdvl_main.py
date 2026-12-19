@@ -247,6 +247,13 @@ def main(slot=""):
     ticker = Ticker(CLOCK_1HZ_PIN)
     display = Display(DISPLAY_PIN_1, DISPLAY_PIN_2, ticker, light_sensor)
 
+    def night_now():
+        if not getattr(buzzer, "night_mute", False):
+            return False
+        t = rtc.get_adjusted_time()
+        return t is not None and display.is_night(t.hour, t.min)
+    buzzer.quiet = night_now
+
     # Initialize relevant classes
     settings_manager = SettingsManager(rtc, display, buzzer, light_sensor)
     settings_manager.store = store
