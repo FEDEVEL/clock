@@ -274,6 +274,9 @@
     details.part > summary {
       font-size: 1.35rem;
     }
+    /* "Secondary use as" with only one clock: the whole row greyed out, its note just below it */
+    #secondaryBlock.single #secondaryRow { opacity: 0.4; }
+    #secondaryBlock.single #secondaryNote { margin-top: -0.3rem; font-style: italic; }
     .alarm-row {
       display: flex;
       flex-wrap: wrap;
@@ -602,14 +605,16 @@
             <option value="off">Off</option>
           </select>
         </div>
-        <div class="setting-row">
+        <div id="secondaryBlock">
+        <div class="setting-row" id="secondaryRow">
           <label>Secondary use as<span class="hint" data-text="With several clocks connected: a timer or stopwatch started on this page runs on every clock ticked for it, and the clock shows it instead of its default use while it runs. If no clock is ticked, it runs on the clock picked at the top. The order of the list at the top decides which clock shows what when more is running than there are clocks."></span></label>
           <span class="feature-ticks">
             <label><input type="checkbox" id="feat_timer"> timer</label>
             <label><input type="checkbox" id="feat_stopwatch"> stopwatch</label>
           </span>
         </div>
-        <p class="note hidden" id="secondaryNote">Used when more than one clock is connected.</p>
+        <p class="note hidden" id="secondaryNote">Secondary use is only used when more than one clock is connected.</p>
+        </div>
       </details>
 
       <details id="alarmSection">
@@ -2543,6 +2548,7 @@
       const known = !lastSettings || "clock_features" in lastSettings;
       for (const id of ["feat_timer", "feat_stopwatch"]) document.getElementById(id).disabled = single || !known;
       document.getElementById("secondaryNote").classList.toggle("hidden", !single || !known);
+      document.getElementById("secondaryBlock").classList.toggle("single", single && known);
     }
     function renderClockBar() {
       const sel = document.getElementById("clockPicker");
