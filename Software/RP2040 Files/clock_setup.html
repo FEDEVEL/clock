@@ -611,9 +611,18 @@
         <summary>Alarms and reminders <span class="summary-value" data-summary="alarms"></span></summary>
         <p class="note">Kept on the clock: they work without the computer. An <b>alarm</b> beeps for up to a minute:
           press any button to snooze 5 minutes, hold a button 2 seconds to stop it. A <b>reminder</b> beeps once.
-          The label (up to 4 letters, e.g. UP, PILL or CALL; K, V, X and Z cannot be shown) glows amber on the clock. No days ticked: rings once.</p>
+          The label (up to 4 letters, pick one from the list or type your own; K, V, X and Z cannot be shown) glows amber on the clock. No days ticked: rings once.</p>
         <p class="note hidden" id="alarmOld">This clock's firmware has no alarms yet. Update it (below) first.</p>
         <div id="alarmList"></div>
+        <!-- labels that read well on the 4-digit display (no K, V, X, Z; M and W are only stand-ins) -->
+        <datalist id="alarmLabels">
+          <option value="UP">get up</option><option value="BED">bedtime</option><option value="PILL">medicine</option>
+          <option value="CALL">a call</option><option value="TEA">tea break</option><option value="EAT">lunch, dinner</option>
+          <option value="FOOD">cook, feed</option><option value="BUS">bus, train</option><option value="GO">leave now</option>
+          <option value="SHOP">shopping</option><option value="PAY">a bill</option><option value="BIN">bins out</option>
+          <option value="BATH">bath</option><option value="DOG">walk the dog</option><option value="PLAY">play time</option>
+          <option value="JOB">work</option><option value="BABY">baby</option><option value="DOOR">lock the door</option>
+        </datalist>
         <div class="control-row"><button type="button" class="ctl" id="addAlarm">Add alarm or reminder</button></div>
       </details>
 
@@ -1606,7 +1615,7 @@
         '<input type="checkbox" class="alarm-on" title="On">' +
         '<input type="time" class="alarm-time" required>' +
         '<select class="alarm-kind"><option value="alarm">Alarm</option><option value="reminder">Reminder</option></select>' +
-        '<input type="text" class="alarm-label" maxlength="4" placeholder="label" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
+        '<input type="text" class="alarm-label" maxlength="4" placeholder="label" list="alarmLabels" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
         '<span class="days">' + DAY_LETTERS.map((d, i) =>
           '<label>' + d + '<input type="checkbox" class="alarm-day" data-day="' + i + '"></label>').join("") + '</span>' +
         '<button type="button" class="alarm-try">Try</button>' +
