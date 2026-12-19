@@ -135,11 +135,12 @@ class Display:
                 return self.LETTER_PATTERNS[c]
         return [0] * 7
 
-    def show_text(self, text, color: ColorSettings, dots=False):
+    def show_text(self, text, color: ColorSettings, dots=False, boost=1.0):
         """Four characters (e.g. "17 12", "21°C", "Po17"), with the colon on or off. The brightness
-        is the clock's own (light sensor), and the current limit applies as always."""
+        is the clock's own (light sensor) times 'boost' (alarms breathe up to 3x), and the current
+        limit applies as always."""
         text = (text + "    ")[:4]
-        self.set_brightness(self.light_sensor.get_brightness())
+        self.set_brightness(min(1.0, self.light_sensor.get_brightness() * boost))
         for n, ch in enumerate(text):
             for i, on in enumerate(self.text_pattern(ch)):
                 self.pixels1[7 * n + self.SEGMENT_OFFSETS[i]] = color.to_tuple() if on else self.OFF.to_tuple()
@@ -167,6 +168,7 @@ class Display:
         self.TIMER_POSITIVE_COLOR = ColorSettings(r = 0, g = 255, b = 0)
         self.TIMER_NEGATIVE_COLOR = ColorSettings(r = 255, g = 0, b = 0)
         self.STOPWATCH_COLOR = ColorSettings(r = 0, g = 0, b = 255)
+        self.ALARM_COLOR = ColorSettings(r = 255, g = 140, b = 0)  # amber in every theme (fdvl_alarms)
         self.NIGHT_COLOR = ColorSettings(r = 255, g = 0, b = 0) #RGB NIGHT MODE COLOR
         # Night color is used from START (inclusive) until END (exclusive), and the
         # window may cross midnight, e.g. 22:00 -> 05:00. START == END disables it.

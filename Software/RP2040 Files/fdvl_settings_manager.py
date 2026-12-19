@@ -4,6 +4,7 @@ import usb_cdc
 
 from fdvl_rtc import RTC, RTCTime, seconds_since_2000
 from fdvl_buzzer import Buzzer
+from fdvl_alarms import check_alarms
 
 class ColorSettings:
     def __init__(self, r: int = 0, g: int = 0, b: int = 0, color_string: str = ""):
@@ -162,6 +163,8 @@ class Settings:
         self.clock_name = _text(json, "clock_name", "", 20)
         self.idle_screen = _choice(json, "idle_screen", "time", IDLE_SCREENS)
         self.clock_features = _features(json, "clock_features")
+        # Alarms and reminders (fdvl_alarms): [{"time": "07:00", "days": "1111100", "kind": "alarm", "label": "UP", "on": true}]
+        self.alarms = check_alarms(json.get("alarms", []))
 
         # Used by the setup page / logs only
         self.auto_time_sync = _flag(json, "auto_time_sync", True)
@@ -227,6 +230,7 @@ class Settings:
             "chime_volume": self.chime_volume,
 
             "buzzer_night_mute": self.buzzer_night_mute,
+            "alarms": [dict(a) for a in self.alarms],
             "clock_name": self.clock_name,
             "idle_screen": self.idle_screen,
             "clock_features": self.clock_features,
@@ -270,6 +274,7 @@ class SettingsManager:
         self.defaults = self.loaded_settings.to_dict()
         self.extra_commands = {}  # name -> function(data dict) returning a dict for the reply
         self.chimes = None  # fdvl_chime.Chimes, set by code.py
+        self.alarms = None  # fdvl_alarms.Alarms, set by code.py
         self.restart_requested = False  # set when a setting needs a restart (code.py restarts the clock)
 
     def add_command(self, name: str, handler):
@@ -321,6 +326,19 @@ class SettingsManager:
         d = self.defaults
         self.store.set_settings({k: v for k, v in settings.to_dict().items() if d.get(k) != v})
 
+    def alarm_once_done(self, index):
+        """A "once" alarm rang: switch it off and save (the page shows it off)."""
+        d = self.loaded_settings.to_dict()
+        if index < len(d["alarms"]):
+            d["alarms"][index]["on"] = False
+            self.loaded_settings = Settings(d)
+            if self.alarms is not None:
+                self.alarms.alarms = self.loaded_settings.alarms  # keep rang_on: no second ring today
+            try:
+                self.save_settings(self.loaded_settings)
+            except Exception as e:
+                print("alarm switched off but not saved:", e)
+
     def apply_settings(self):
         """
         Distribute the setting changes to all relevant objects.
@@ -339,6 +357,8 @@ class SettingsManager:
         self.rtc.update_settings(s.dst_mode)
         if self.chimes is not None:
             self.chimes.apply(s)
+        if self.alarms is not None:
+            self.alarms.apply(s.alarms)
 
     @staticmethod
     def _time_from(data):

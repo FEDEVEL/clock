@@ -95,6 +95,7 @@ def add_test_commands(settings_manager, button_handler, screen_handler, display,
             "since_tick_ms": None if ticker is None or ticker.last_edge_ms is None else now_ms() - ticker.last_edge_ms,
             "timer": screen_by_name("timer").state(),          # also while the clock shows the time
             "stopwatch": screen_by_name("stopwatch").state(),
+            "alarm": None if settings_manager.alarms is None else settings_manager.alarms.status(),
         }
 
     def screen_by_name(name):
@@ -259,6 +260,33 @@ def main(slot=""):
     settings_manager.store = store
     chimes = Chimes(buzzer, display)
     settings_manager.chimes = chimes
+    from fdvl_alarms import Alarms
+    alarms = Alarms(buzzer, display)
+    alarms.on_once_done = settings_manager.alarm_once_done
+    settings_manager.alarms = alarms
+
+    def alarm_command(data):
+        """{"action": "stop" | "snooze" | "status"} for the ringing alarm, or {"action": "try", "index": n}
+        (or "entry": {...} not saved yet) rings one now so it can be heard and seen."""
+        action = data.get("action", "status")
+        if action == "stop":
+            alarms.stop()
+        elif action == "snooze":
+            alarms.snooze()
+        elif action == "try":
+            from fdvl_alarms import check_alarms
+            entry = data.get("entry")
+            if entry is not None:
+                alarms.start(-1, check_alarms([entry])[0])
+            else:
+                i = data.get("index")
+                if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(alarms.alarms):
+                    raise ValueError("index: no such alarm")
+                alarms.start(i)
+        elif action != "status":
+            raise ValueError("action must be stop, snooze, try or status")
+        return alarms.status()
+    settings_manager.add_command("alarm", alarm_command)
     settings_manager.load_settings()
 
     # Show the time right away: the LEDs stay dark from power-on until the first
@@ -308,7 +336,7 @@ def main(slot=""):
         Button(ButtonName.BOTTOM, BTN_BOTTOM_PIN),
         Button(ButtonName.UP, BTN_UP_PIN),
         Button(ButtonName.DOWN, BTN_DOWN_PIN)
-    ], screen_handler.handle_button_input) 
+    ], lambda events: alarms.handle_buttons(events) or screen_handler.handle_button_input(events))
 
     objects.update(store=store, rtc=rtc, light_sensor=light_sensor, buzzer=buzzer, ticker=ticker, display=display,
                    settings_manager=settings_manager, screen_handler=screen_handler,
@@ -388,12 +416,15 @@ def main(slot=""):
             which = chimes.update(rtc.get_adjusted_time())
             if which:
                 events.add("chime", which=which)
+        alarms.update(rtc.get_adjusted_time())
         buzzer.update()
         button_handler.update()
 
         screen_handler.update()
 
-        if text_lease["until"] is not None and now_ms() < text_lease["until"]:
+        if alarms.showing():
+            alarms.render()  # an alarm or reminder takes the display while it rings (or is snoozed)
+        elif text_lease["until"] is not None and now_ms() < text_lease["until"]:
             display.show_text(text_lease["text"], text_lease["color"], text_lease["dots"])
         else:
             text_lease["until"] = None

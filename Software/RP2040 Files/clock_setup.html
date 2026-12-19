@@ -274,6 +274,22 @@
     details.part > summary {
       font-size: 1.35rem;
     }
+    .alarm-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 0.6rem;
+      align-items: center;
+      padding: 0.6rem 0;
+      border-bottom: 1px solid #343943;
+    }
+    .alarm-row input[type="time"] { width: 7rem; }
+    .alarm-row input.alarm-label { width: 5rem; text-transform: uppercase; }
+    .alarm-row select { width: auto; }
+    .alarm-row .days { display: flex; gap: 0.15rem; }
+    .alarm-row .days label { display: flex; flex-direction: column; align-items: center; font-size: 0.8rem; margin: 0; }
+    .alarm-row .days input { margin: 0; }
+    .alarm-row button { width: auto; margin: 0; padding: 0.3rem 0.7rem; font-size: 0.9rem; }
+    .alarm-row input.alarm-label:invalid { border-color: #e05050; }
     .control-row {
       display: flex;
       flex-wrap: wrap;
@@ -522,6 +538,17 @@
     <details class="part" id="controlSection" open>
       <summary>Control <span class="summary-value" data-summary="time"></span></summary>
       <p class="note hidden" id="controlOld">This clock's firmware has no remote control yet. Update it (below) first.</p>
+      <div class="setting-row hidden" id="runSelectedRow">
+        <label for="runOnSelected">Run on the selected clock<span class="hint" data-text="With more than one clock connected: the timer and stopwatch start on the clock selected at the top, even if another clock is set to be used for them (This clock, Secondary use as)."></span></label>
+        <input type="checkbox" id="runOnSelected">
+      </div>
+      <div id="alarmRinging" class="hidden">
+        <h3 class="subhead">Alarm<span class="control-state" id="alarmState"></span></h3>
+        <div class="control-row">
+          <button type="button" class="ctl" data-alarm="snooze">Snooze 5 min</button>
+          <button type="button" class="ctl" data-alarm="stop">Stop</button>
+        </div>
+      </div>
       <h3 class="subhead">Timer<span class="control-state" id="timerState"></span></h3>
       <div class="control-row">
         <button type="button" class="ctl" data-timer="60">1 min</button>
@@ -578,6 +605,16 @@
           </span>
         </div>
         <p class="note hidden" id="secondaryNote">Used when more than one clock is connected.</p>
+      </details>
+
+      <details id="alarmSection">
+        <summary>Alarms and reminders <span class="summary-value" data-summary="alarms"></span></summary>
+        <p class="note">Kept on the clock: they work without the computer. An <b>alarm</b> beeps for up to a minute:
+          press any button to snooze 5 minutes, hold a button 2 seconds to stop it. A <b>reminder</b> beeps once.
+          The label (up to 4 letters, e.g. UP, PILL or CALL; K, V, X and Z cannot be shown) glows amber on the clock. No days ticked: rings once.</p>
+        <p class="note hidden" id="alarmOld">This clock's firmware has no alarms yet. Update it (below) first.</p>
+        <div id="alarmList"></div>
+        <div class="control-row"><button type="button" class="ctl" id="addAlarm">Add alarm or reminder</button></div>
       </details>
 
 
@@ -1391,6 +1428,9 @@
         document.getElementById(id).disabled = !known("clock_name");
       }
       showSecondaryUse();
+      if (Array.isArray(settings.alarms)) showAlarms(settings.alarms);
+      document.getElementById("alarmOld").classList.toggle("hidden", known("alarms"));
+      updateAddAlarm();
       // the room color fields arrived in °C: show them in the clock's unit (older firmware: guess from the browser)
       tempF = false;
       // °C unless °F was chosen and saved: the browser's language says nothing about it (English and °C is common)
@@ -1417,6 +1457,7 @@
       const night = ["night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end"].map(num);
       text.night = night.some(isNaN) ? "" : hhmm(night[0], night[1]) + " \u2013 " + hhmm(night[2], night[3]);
       text.wake = on("wake_enabled") ? val("wake_time").value : "Off";
+      text.alarms = lastSettings && !("alarms" in lastSettings) ? "" : nextAlarmText(readAlarms());
       text.bedtime = on("bedtime_enabled") ? val("bedtime_window_minutes").value + " min before the night" : "Off";
       const beeps = [on("chime_wake") && "wake-up", on("chime_bedtime") && "bedtime"].filter(Boolean);
       text.sounds = (beeps.length ? "Beep at " + beeps.join(" and ") : "Beeps off") +
@@ -1553,6 +1594,105 @@
       return led && rgbStringToHex(led) === input.value ? led : hexToRgbString(input.value);
     }
 
+    // ---- Alarms and reminders (setting "alarms", see fdvl_alarms.py on the clock)
+    // Letters the 4-digit display can draw (K, V, X and Z cannot; M and W are stand-ins)
+    const ALARM_LABEL_RE = /^[0-9A-JL-UWYa-jl-uwy \-_]{0,4}$/;
+    const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+    const alarmList = document.getElementById("alarmList");
+    function alarmRow(a) {
+      const row = document.createElement("div");
+      row.className = "alarm-row";
+      row.innerHTML =
+        '<input type="checkbox" class="alarm-on" title="On">' +
+        '<input type="time" class="alarm-time" required>' +
+        '<select class="alarm-kind"><option value="alarm">Alarm</option><option value="reminder">Reminder</option></select>' +
+        '<input type="text" class="alarm-label" maxlength="4" placeholder="label" title="the alarm label: up to 4 letters; K, V, X and Z cannot be shown">' +
+        '<span class="days">' + DAY_LETTERS.map((d, i) =>
+          '<label>' + d + '<input type="checkbox" class="alarm-day" data-day="' + i + '"></label>').join("") + '</span>' +
+        '<button type="button" class="alarm-try">Try</button>' +
+        '<button type="button" class="alarm-remove" title="Remove">\u2715</button>';
+      row.querySelector(".alarm-on").checked = a.on !== false;
+      row.querySelector(".alarm-time").value = a.time || "07:00";
+      row.querySelector(".alarm-kind").value = a.kind || "alarm";
+      const label = row.querySelector(".alarm-label");
+      label.value = a.label || "";
+      const checkLabel = () => label.setCustomValidity(ALARM_LABEL_RE.test(label.value) ? "" : "K, V, X and Z cannot be shown on the clock");
+      label.addEventListener("input", checkLabel);
+      checkLabel();
+      const days = a.days || "1111111";
+      row.querySelectorAll(".alarm-day").forEach(c => c.checked = days[c.dataset.day] === "1");
+      row.querySelector(".alarm-remove").addEventListener("click", () => {
+        row.remove();
+        document.getElementById("settingsForm").dispatchEvent(new Event("change"));
+      });
+      row.querySelector(".alarm-try").addEventListener("click", async () => {
+        if (!writer) return;
+        const r = await request({ command: "alarm", action: "try", entry: readAlarm(row) });
+        if (r && r.ok) setAlarmState(r);
+      });
+      return row;
+    }
+    function readAlarm(row) {
+      return {
+        time: row.querySelector(".alarm-time").value || "07:00",
+        days: [...row.querySelectorAll(".alarm-day")].map(c => c.checked ? "1" : "0").join(""),
+        kind: row.querySelector(".alarm-kind").value,
+        label: row.querySelector(".alarm-label").value.toUpperCase().slice(0, 4),
+        on: row.querySelector(".alarm-on").checked,
+      };
+    }
+    function readAlarms() { return [...alarmList.querySelectorAll(".alarm-row")].map(readAlarm); }
+    function showAlarms(list) {
+      alarmList.replaceChildren(...list.map(alarmRow));
+      updateAddAlarm();
+    }
+    function updateAddAlarm() {
+      document.getElementById("addAlarm").disabled = alarmList.children.length >= 8 || !(lastSettings && "alarms" in lastSettings);
+    }
+    document.getElementById("addAlarm").addEventListener("click", () => {
+      if (alarmList.children.length >= 8) return;
+      alarmList.appendChild(alarmRow({ time: "07:00", days: "1111100", kind: "alarm", label: "", on: true }));
+      updateAddAlarm();
+      document.getElementById("settingsForm").dispatchEvent(new Event("change"));
+    });
+    // "07:00 WAKE, tomorrow" for the section title (the computer's clock; the clock itself keeps the same time)
+    function nextAlarmText(list) {
+      const now = new Date();
+      let best = null;
+      list.filter(a => a.on).forEach(a => {
+        const [h, m] = a.time.split(":").map(Number);
+        for (let d = 0; d < 8; d++) {
+          const t = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h, m);
+          if (t <= now) continue;
+          const wd = (t.getDay() + 6) % 7;  // Monday = 0
+          if (a.days !== "0000000" && a.days[wd] !== "1") continue;
+          if (!best || t < best.t) best = { t, a };
+          break;
+        }
+      });
+      if (!best) return list.length ? "all off" : "none";
+      const days = Math.round((new Date(best.t.getFullYear(), best.t.getMonth(), best.t.getDate()) -
+                               new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+      const when = days === 0 ? "today" : days === 1 ? "tomorrow" : best.t.toLocaleDateString("en-GB", { weekday: "long" });
+      return "Next: " + best.a.time + (best.a.label ? " " + best.a.label.toUpperCase() : "") + ", " + when;
+    }
+    let alarmWasOff = true;
+    function setAlarmState(a) {
+      const ringing = a && a.state && a.state !== "off";
+      // a "once" alarm switches itself off when it rings: read the settings again, so a later save
+      // from this page does not switch it back on
+      if (ringing && alarmWasOff && writer && !unsavedChanges()) send({ command: "get_settings" });
+      alarmWasOff = !ringing;
+      document.getElementById("alarmRinging").classList.toggle("hidden", !ringing);
+      if (!ringing) return;
+      document.getElementById("alarmState").textContent = (a.kind === "reminder" ? "reminder " : "") + (a.label || "") +
+        (a.state === "snoozed" ? " \u2013 snoozed" + (a.seconds != null ? ", rings again in " + fmtWords(a.seconds) : "") : " \u2013 ringing");
+    }
+    document.querySelectorAll("[data-alarm]").forEach(b => b.addEventListener("click", async () => {
+      const r = await request({ command: "alarm", action: b.dataset.alarm });
+      if (r && r.ok) setAlarmState(r);
+    }));
+
     function collectSettings() {
       const numericIds = [
         "buzzer_frequency", "buzzer_beep_duration", "buzzer_stop_duration",
@@ -1588,6 +1728,7 @@
         settings.idle_screen = document.getElementById("idle_screen").value;
         settings.clock_features = ["timer", "stopwatch"].filter(f => document.getElementById("feat_" + f).checked);
       }
+      if (known("alarms")) settings.alarms = readAlarms();
       if (known("wake_hour")) {
         const [h, m] = (document.getElementById("wake_time").value || "06:00").split(":").map(Number);
         settings.wake_hour = h;
@@ -1600,7 +1741,8 @@
     function unsavedChanges() {
       if (!writer || !lastSettings) return false;
       const now = collectSettings();
-      return Object.keys(now).some(k => k in lastSettings && String(now[k]) !== String(lastSettings[k]));
+      const same = (a, b) => typeof a === "object" ? JSON.stringify(a) === JSON.stringify(b) : String(a) === String(b);
+      return Object.keys(now).some(k => k in lastSettings && !same(now[k], lastSettings[k]));
     }
     function setSaveStatus(text, kind) {
       const el = document.getElementById("saveStatus");
@@ -1638,7 +1780,7 @@
       if (saving) { autoSaveTimer = setTimeout(sendSettings, 300); return; }
       const bad = [...document.querySelectorAll("#settingsForm input, #settingsForm select")].find(el => !el.checkValidity());
       if (bad) {  // e.g. a number typed half-way: wait for a valid value
-        setSaveStatus("Not saved yet: please check \u201c" + (bad.labels && bad.labels[0] ? bad.labels[0].textContent : bad.id) + "\u201d.", "error");
+        setSaveStatus("Not saved yet: please check \u201c" + (bad.labels && bad.labels[0] ? bad.labels[0].textContent : bad.title || bad.id) + "\u201d.", "error");
         return;
       }
       const settings = collectSettings();
@@ -1933,6 +2075,7 @@
         return;
       }
       activeStatus = Object.assign({}, activeStatus, r);
+      setAlarmState(r.alarm);
       controlState = { timer: r.timer, stopwatch: r.stopwatch, screen: r.screen, at: Date.now() };
       showFeaturesFromOtherClocks(controlState);
       renderControl();
@@ -2061,10 +2204,18 @@
     // The clocks a feature goes to: those ticked for it, else the active clock
     function featureTargets(f, list) {
       list = list || allClocks();
+      if (document.getElementById("runOnSelected").checked) return list.filter(c => c.active);
       const t = list.filter(c => c.settings && Array.isArray(c.settings.clock_features) && c.settings.clock_features.includes(f));
       return t.length ? t : list.filter(c => c.active);
     }
     // Start: the clocks for that feature. Pause/stop/reset: also any clock where it runs now.
+    // "Run on the selected clock": remembered in this browser, off by default
+    const runOnSelected = document.getElementById("runOnSelected");
+    runOnSelected.checked = localStorage.getItem("runOnSelected") === "1";
+    runOnSelected.addEventListener("change", () => {
+      localStorage.setItem("runOnSelected", runOnSelected.checked ? "1" : "0");
+      renderControl();
+    });
     function controlTargets(obj) {
       const list = allClocks(), f = obj.command;
       const t = featureTargets(f, list);
@@ -2105,7 +2256,8 @@
       if (list.length < 2) return;
       for (const f of FEATURES) {
         const t = featureTargets(f, list);
-        const c = t.find(c => c.status && c.status[f] && c.status[f].state !== "off") || t[0];
+        const on = c => c.status && c.status[f] && c.status[f].state !== "off";
+        const c = t.find(on) || list.find(on) || t[0];  // also one started before "Run on the selected clock"
         if (!c || c.active || !c.side.status || !c.side.status[f]) continue;
         const x = Object.assign({}, c.side.status[f]);
         const dt = Math.floor((state.at - (c.side.statusAt || state.at)) / 1000);
@@ -2288,6 +2440,7 @@
       list.forEach((c, i) => sel.add(new Option((list.length > 1 ? (i + 1) + ". " : "") + clockName(c.id, c.settings), c.id)));
       sel.value = activeId() || "";
       sel.disabled = switchingClock || list.length < 2;
+      document.getElementById("runSelectedRow").classList.toggle("hidden", list.length < 2);
       const idx = list.findIndex(c => c.active);
       for (const [id, off] of [["clockUp", idx <= 0], ["clockDown", idx < 0 || idx >= list.length - 1]]) {
         const b = document.getElementById(id);
