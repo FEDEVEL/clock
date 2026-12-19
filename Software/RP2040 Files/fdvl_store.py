@@ -57,6 +57,9 @@ class Store:
         self.rewrites = 0       # since start
         self.migrated = False   # filled from the old files at this start
         self.valid = False
+        # The 4 KB image for rewrite(), kept from the start: later the RAM is fragmented and a new
+        # 4 KB block may not be found ("memory allocation failed, allocating 4097 bytes", 2026-12-19)
+        self.buf = bytearray(self.size)
         try:
             self._load()
         except Exception as e:  # never stop the clock because of the stored data
@@ -65,7 +68,8 @@ class Store:
 
     # ------------------------------------------------------------ reading
     def _load(self):
-        data = bytes(self.nvm[0:self.size])
+        self.buf[:] = self.nvm[0:self.size]
+        data = self.buf  # read only here; rewrite() reuses it
         if data[0:4] != MAGIC:
             return
         self.valid = True
@@ -162,17 +166,18 @@ class Store:
             self.end += len(rec)
 
     def rewrite(self):
-        """Erase the sector and write only the current values (and as many new events as fit)."""
-        head = MAGIC
+        """Erase the sector and write only the current values (and as many new events as fit).
+        The image is built in self.buf (no new 4 KB block) and written in one go (one erase)."""
+        head = [MAGIC]
         if self.settings is not None:
-            head += _record(SETTINGS, json.dumps(self.settings))
+            head.append(_record(SETTINGS, json.dumps(self.settings)))
         if self.tz is not None:
-            head += _record(TIMEZONE, self.tz)
+            head.append(_record(TIMEZONE, self.tz))
         if self.update is not None:
-            head += _record(UPDATE, json.dumps(self.update))
+            head.append(_record(UPDATE, json.dumps(self.update)))
         if self.hw:
-            head += _record(HARDWARE, json.dumps(self.hw))
-        room = self.size - KEEP_FREE - len(head)
+            head.append(_record(HARDWARE, json.dumps(self.hw)))
+        room = self.size - KEEP_FREE - sum(len(r) for r in head)
         kept = []
         for text in reversed(self.events):
             rec = _record(EVENT, text)
@@ -182,9 +187,15 @@ class Store:
             room -= len(rec)
         kept.reverse()
         self.events = self.events[len(self.events) - len(kept):] if kept else []
-        image = head + b"".join(kept)
-        self.nvm[0:self.size] = image + b"\xff" * (self.size - len(image))
-        self.end = len(image)
+        buf = self.buf
+        p = 0
+        for rec in head + kept:
+            buf[p:p + len(rec)] = rec
+            p += len(rec)
+        for i in range(p, self.size):
+            buf[i] = 0xFF
+        self.nvm[0:self.size] = buf
+        self.end = p
         self.valid = True
         self.damaged = 0
         self.rewrites += 1

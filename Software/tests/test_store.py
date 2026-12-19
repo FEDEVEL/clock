@@ -285,3 +285,24 @@ def test_lost_store_falls_back_to_settings_txt(make_emu):
     assert_alive(emu)
     assert emu.display.color == (1, 2, 3)  # the file from before, not a crash and not garbage
     assert emu.fw("store").migrated
+
+
+def test_rewrite_reuses_one_buffer_and_stays_readable():
+    """2026-12-19: "memory allocation failed, allocating 4097 bytes" on a save after hours of running
+    (fragmented RAM). A rewrite now builds the image in the 4 KB buffer kept from the start."""
+    Store = store_module().Store
+    nvm = bytearray(b"\xff" * 4096)
+    st = Store(nvm)
+    buf = st.buf
+    st.set_settings({"clock_name": "Day", "alarms": [{"time": "07:00"}] * 8})
+    st.set_tz(json.dumps({"name": "Asia/Shanghai", "offset": 480, "changes": []}))
+    st.set_hw("ldr_kohm", 100)
+    for i in range(300):
+        st.add_event(json.dumps({"n": i, "pad": "x" * 50}))
+    assert st.rewrites >= 5
+    assert st.buf is buf and len(buf) == 4096
+    again = Store(nvm)
+    assert again.settings["clock_name"] == "Day" and again.hw == {"ldr_kohm": 100}
+    assert json.loads(again.tz)["name"] == "Asia/Shanghai"
+    assert json.loads(again.events[-1])["n"] == 299 and again.damaged == 0
+    assert all(b == 0xFF for b in nvm[again.end:])  # the free space is erased flash
