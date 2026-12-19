@@ -1,0 +1,67 @@
+"""Several clocks on one PC: name, idle screen (time / calendar / thermometer / off) and feature list."""
+from tests.conftest import DT, settings
+
+
+def cmd(emu, data, wait=0.3):
+    emu.received_json()
+    emu.send(data)
+    emu.run(wait)
+    return [r for r in emu.received_json() if r.get("command") == data.get("command") or "settings" in r][-1]
+
+
+def shown(emu):
+    return cmd(emu, {"command": "status"})["display"]
+
+
+def test_idle_screens(make_emu):
+    # Saturday 19 Dec 2026, 10:00 local (RTC holds standard time; the default time zone is UTC+1 here)
+    emu = make_emu(rtc_time=DT(2026, 12, 19, 10, 0, 0), settings=settings(idle_screen="calendar"))
+    emu.run(3)
+    assert shown(emu)["text"] == "19 d6"
+    assert cmd(emu, dict(settings(idle_screen="off"), command="set_settings"))["ok"]
+    emu.run(1)
+    d = shown(emu)
+    assert d["mode"] == "off" and d["text"] == ""
+    assert cmd(emu, dict(settings(idle_screen="thermometer"), command="set_settings"))["ok"]
+    emu.run(1)
+    assert shown(emu)["text"][2:] in (" °C",) or shown(emu)["text"] == "-- °C"
+    assert cmd(emu, dict(settings(idle_screen="time"), command="set_settings"))["ok"]
+    emu.run(1)
+    assert shown(emu)["mode"] == "numbers"
+
+
+def test_a_running_timer_shows_on_an_off_clock(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 12, 19, 10, 0, 0), settings=settings(idle_screen="off", clock_features=["timer"]))
+    emu.run(2)
+    assert shown(emu)["mode"] == "off"
+    assert cmd(emu, {"command": "timer", "action": "start", "seconds": 90})["ok"]
+    emu.run(1)
+    d = shown(emu)
+    assert d["mode"] == "numbers" and d["text"].startswith("01:2")
+    cmd(emu, {"command": "show", "screen": "clock"})
+    emu.run(1)
+    assert shown(emu)["mode"] == "off"
+
+
+def test_settings_are_checked(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 12, 19, 10, 0, 0))
+    emu.run(2)
+    for bad in ({"idle_screen": "disco"}, {"clock_features": ["timer", "alarm"]}, {"clock_name": "x" * 21},
+                {"clock_features": "timer"}):
+        r = cmd(emu, dict(settings(**bad), command="set_settings"))
+        assert not r["ok"], bad
+    r = cmd(emu, dict(settings(clock_name="Kitchen", clock_features=["stopwatch", "timer"]), command="set_settings"))
+    assert r["ok"]
+    got = cmd(emu, {"command": "get_settings"})["settings"]
+    assert got["clock_name"] == "Kitchen" and got["clock_features"] == ["timer", "stopwatch"]
+
+
+def test_iso_weekday():
+    import importlib.util, os, sys, types
+    sys.modules.setdefault("neopixel", types.SimpleNamespace(NeoPixel=None))
+    from datetime import date
+    src = open(os.path.join(os.path.dirname(__file__), "..", "RP2040 Files", "fdvl_display.py")).read()
+    ns = {}
+    exec(src[src.index("def iso_weekday"):], ns)
+    for d in (date(2026, 12, 19), date(2000, 2, 29), date(2027, 1, 4), date(2028, 3, 1), date(2026, 12, 20)):
+        assert ns["iso_weekday"](d.year, d.month, d.day) == d.isoweekday(), d

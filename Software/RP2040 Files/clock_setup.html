@@ -364,6 +364,12 @@
       margin-top: 0.2rem;
     }
 
+    .clock-bar { display: flex; gap: 0.4rem; align-items: center; margin: 0 0 0.8rem; flex-wrap: wrap; }
+    .clock-bar select { flex: 1; min-width: 10rem; }
+    .clock-bar button { width: auto; flex: none; margin: 0; padding: 0.45rem 0.7rem; }
+    .clock-bar select { margin: 0; }
+    .feature-ticks { margin-left: auto; display: flex; gap: 0.8rem; }
+    .feature-ticks label { display: flex; gap: 0.3rem; align-items: center; }
     .subhead {
       font-size: 1rem;
       font-weight: 600;
@@ -506,6 +512,12 @@
 
   <div id="mainModal" class="modal hidden">
     <h1>FDVL Clock</h1>
+    <div class="clock-bar" id="clockBar">
+      <select id="clockPicker" aria-label="Clock to set up"></select>
+      <button type="button" id="clockUp" class="hidden" title="Move up: this clock gets a running feature first">&#9650;</button>
+      <button type="button" id="clockDown" class="hidden" title="Move down">&#9660;</button>
+      <button type="button" id="addClock" title="Connect one more clock to this page">Add clock</button>
+    </div>
 
     <details class="part" id="controlSection" open>
       <summary>Control <span class="summary-value" data-summary="time"></span></summary>
@@ -543,6 +555,30 @@
     <details class="part" id="settingsSection">
     <summary>Settings <span class="summary-value unsaved hidden" id="unsavedNote">saving…</span></summary>
     <form id="settingsForm">
+      <details id="roleSection">
+        <summary>This clock <span class="summary-value" data-summary="role"></span></summary>
+        <div class="setting-row">
+          <label for="clock_name">Name<span class="hint" data-text="Shown in the list at the top when more than one clock is connected, e.g. Desk or Kitchen."></span></label>
+          <input type="text" id="clock_name" maxlength="20" placeholder="e.g. Desk">
+        </div>
+        <div class="setting-row">
+          <label for="idle_screen">When idle, show<span class="hint" data-text="What the clock shows while none of its features (timer, stopwatch) runs. Calendar: day of the month and the weekday number, e.g. 19 d6 = the 19th, Saturday (Monday = d1)."></span></label>
+          <select id="idle_screen">
+            <option value="time">the time</option>
+            <option value="calendar">the calendar (19 d6)</option>
+            <option value="thermometer">the room temperature</option>
+            <option value="off">nothing (dark)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label>Use for<span class="hint" data-text="With several clocks connected: a timer or stopwatch started on this page runs on every clock ticked for it, and the clock shows it while it runs. If no clock is ticked, it runs on the clock picked at the top. The order of the list at the top decides which clock shows what when more is running than there are clocks."></span></label>
+          <span class="feature-ticks">
+            <label><input type="checkbox" id="feat_timer"> timer</label>
+            <label><input type="checkbox" id="feat_stopwatch"> stopwatch</label>
+          </span>
+        </div>
+      </details>
+
 
       <details>
         <summary>Time <span class="summary-value" data-summary="time"></span></summary>
@@ -892,6 +928,15 @@
   <script>
     let connected = false;
     let port, writer, reader;
+    // Several clocks (see "Several clocks" below)
+    const FEATURES = ["timer", "stopwatch"];
+    const sideClocks = [];       // {port, id, settings, status, statusAt, writer, reader, waiting, buf}
+    var activeStatus = null;     // the active clock's last status
+    let switchingClock = false, othersOpened = false;
+    const startedAt = {};        // feature -> when it started (Date.now()), as far as the page knows
+    const lastWanted = {};       // clock id -> the screen the page last wanted there
+    const manualUntil = {};      // clock id -> until when a "Show ..." pressed by hand is left alone
+    const syncedIds = new Set(); // clocks whose time this page has set
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -1132,6 +1177,7 @@
       onInfo(await request({ command: "get_info" }) || await request({ command: "get_info" }));
       startClockTime(true);
       checkForUpdate();
+      afterActiveConnected();
       return "ok";
     }
 
@@ -1316,6 +1362,10 @@
           el.value = settings[key];
         }
       }
+      if (Array.isArray(settings.clock_features)) {
+        document.getElementById("feat_timer").checked = settings.clock_features.includes("timer");
+        document.getElementById("feat_stopwatch").checked = settings.clock_features.includes("stopwatch");
+      }
       if ("wake_hour" in settings) {
         document.getElementById("wake_time").value =
           String(settings.wake_hour).padStart(2, "0") + ":" + String(settings.wake_minute).padStart(2, "0");
@@ -1331,6 +1381,9 @@
         document.getElementById(id).disabled = !known(id);
       }
       document.getElementById("wake_time").disabled = !known("wake_hour");
+      for (const id of ["clock_name", "idle_screen", "feat_timer", "feat_stopwatch"]) {
+        document.getElementById(id).disabled = !known("clock_name");
+      }
       // the room color fields arrived in °C: show them in the clock's unit (older firmware: guess from the browser)
       tempF = false;
       // °C unless °F was chosen and saved: the browser's language says nothing about it (English and °C is common)
@@ -1364,6 +1417,10 @@
         text.colors += clockRoomTemp === null ? ", room color on" : ", room " + fmtTemp(clockRoomTemp);
       }
       text.update = updateSummaryText;
+      const idle = val("idle_screen").selectedOptions[0];
+      const feats = ["timer", "stopwatch"].filter(f => on("feat_" + f));
+      text.role = (val("clock_name").value.trim() || "No name") + ", idle: " + (idle ? idle.textContent.replace(/ \(.*\)/, "") : "") +
+                  (feats.length ? ", for " + feats.join(" + ") : "");
       renderControl();
       document.querySelectorAll("[data-summary]").forEach(el => { el.textContent = text[el.dataset.summary] || ""; });
       drawTempBar();
@@ -1518,6 +1575,11 @@
         settings.temp_color_span = tenth(spanC());
       }
       if (known("temp_fahrenheit")) settings.temp_fahrenheit = tempF;
+      if (known("clock_name")) {
+        settings.clock_name = document.getElementById("clock_name").value.trim().slice(0, 20);
+        settings.idle_screen = document.getElementById("idle_screen").value;
+        settings.clock_features = ["timer", "stopwatch"].filter(f => document.getElementById("feat_" + f).checked);
+      }
       if (known("wake_hour")) {
         const [h, m] = (document.getElementById("wake_time").value || "06:00").split(":").map(Number);
         settings.wake_hour = h;
@@ -1597,6 +1659,7 @@
         }
         lastSettings = Object.assign({}, lastSettings, settings);
         updateLogging();
+        renderClockBar();
         if (reply.restart) { clockRestarts(); return; }
         refreshSaveState();
         if (!unsavedChanges()) setSaveStatus("All changes are saved on the clock \u2713");
@@ -1861,7 +1924,9 @@
         document.getElementById("controlOld").classList.toggle("hidden", !connected || "timer" in r);
         return;
       }
+      activeStatus = Object.assign({}, activeStatus, r);
       controlState = { timer: r.timer, stopwatch: r.stopwatch, screen: r.screen, at: Date.now() };
+      showFeaturesFromOtherClocks(controlState);
       renderControl();
     }
     function fmtDuration(sec) {
@@ -1895,8 +1960,8 @@
         else if (w.state === "stopped" && w.seconds > 0) swText = fmtWords(w.seconds) + " (stopped)";
       }
       // right after the title: "Timer: 25 min 15 s"
-      timerEl.textContent = timerText ? ": " + timerText : "";
-      swEl.textContent = swText ? ": " + swText : "";
+      timerEl.textContent = (timerText ? ": " + timerText : "") + featurePlace("timer");
+      swEl.textContent = (swText ? ": " + swText : "") + featurePlace("stopwatch");
       const enable = (sel, on) => document.querySelectorAll(sel).forEach(b => { b.disabled = !on; });
       const ok = connected && controlState !== null;
       enable("#controlSection button.ctl", ok);
@@ -1914,6 +1979,12 @@
       }
     }
     async function controlCommand(obj, button) {
+      if (obj.command === "timer" || obj.command === "stopwatch") {
+        const targets = controlTargets(obj);
+        if (targets.length > 1 || !targets[0].active) return multiControl(obj, button, targets);
+        if (obj.action === "start") startedAt[obj.command] = Date.now();
+      }
+      if (obj.command === "show") manualUntil[activeId()] = Date.now() + 15000;
       const r = await request(obj);
       if (!r) { alert("No answer from the clock."); return; }
       if (!r.ok) { alert("The clock reported a problem: " + (r.error || "unknown error")); return; }
@@ -1947,6 +2018,294 @@
       if (b.dataset.screen) obj.screen = b.dataset.screen;
       controlCommand(obj, b);
     }));
+
+    // ================================================================ Several clocks
+    // The page sets up one clock at a time: the one picked at the top ("active"). Other connected clocks
+    // stay open in the background. A timer or stopwatch goes to every clock that has it ticked under
+    // "This clock > Use for" (none ticked: the active clock), and the page decides what each clock shows:
+    // every running feature on at least one clock; the order of the list is the priority (the first
+    // clock keeps the feature that started first); a timer that has run out comes first.
+    // (its variables are at the top of the script: the page uses them from the start)
+
+    function activeId() { return clockInfo && clockInfo.id; }
+    function clockName(id, settings) {
+      return (settings && settings.clock_name) || "Clock " + String(id || "?").slice(-4).toUpperCase();
+    }
+    function clockOrder() { try { return JSON.parse(localStorage.getItem("clockOrder") || "[]"); } catch (e) { return []; } }
+    function saveOrder(ids) { try { localStorage.setItem("clockOrder", JSON.stringify(ids)); } catch (e) {} }
+
+    // All connected clocks in priority order: {id, settings, status, active, side, req(obj, ms)}
+    function allClocks() {
+      const list = [];
+      if (connected && activeId()) list.push({ id: activeId(), settings: lastSettings, status: activeStatus, active: true,
+                                               req: (o, ms) => request(o, ms) });
+      for (const s of sideClocks) list.push({ id: s.id, settings: s.settings, status: s.status, active: false, side: s,
+                                              req: (o, ms) => sideRequest(s, o, ms) });
+      const order = clockOrder();
+      const rank = id => { const i = order.indexOf(id); return i < 0 ? 1e6 : i; };
+      list.sort((a, b) => rank(a.id) - rank(b.id));
+      const ids = order.slice();
+      for (const c of list) if (!ids.includes(c.id)) ids.push(c.id);
+      if (ids.length !== order.length) saveOrder(ids);
+      return list;
+    }
+
+    // The clocks a feature goes to: those ticked for it, else the active clock
+    function featureTargets(f, list) {
+      list = list || allClocks();
+      const t = list.filter(c => c.settings && Array.isArray(c.settings.clock_features) && c.settings.clock_features.includes(f));
+      return t.length ? t : list.filter(c => c.active);
+    }
+    // Start: the clocks for that feature. Pause/stop/reset: also any clock where it runs now.
+    function controlTargets(obj) {
+      const list = allClocks(), f = obj.command;
+      const t = featureTargets(f, list);
+      if (obj.action !== "start") {
+        for (const c of list) if (!t.includes(c) && c.status && c.status[f] && c.status[f].state !== "off") t.push(c);
+      }
+      return t.length ? t : list.slice(0, 1);
+    }
+    function runs(f, st) {
+      const x = st && st[f];
+      if (!x) return false;
+      if (f === "timer") return x.state === "running" || x.state === "paused" || (x.state === "finished" && x.seconds > -60);
+      return x.state === "running" || (x.state === "stopped" && x.seconds > 0);
+    }
+
+    async function multiControl(obj, button, targets) {
+      if (obj.action === "start") startedAt[obj.command] = Date.now();
+      const replies = await Promise.all(targets.map(c => c.req(obj)));
+      replies.forEach((r, i) => {
+        if (!r || !r.ok) return;
+        const c = targets[i];
+        if (c.active) activeStatus = Object.assign({}, activeStatus, r);
+        else { c.side.status = Object.assign({}, c.side.status, r); c.side.statusAt = Date.now(); }
+      });
+      const bad = replies.findIndex(r => !r || !r.ok);
+      if (bad >= 0) {
+        const r = replies[bad];
+        alert(clockName(targets[bad].id, targets[bad].settings) + ": " + (r ? "the clock reported a problem: " + (r.error || "unknown error") : "no answer from the clock."));
+      }
+      if (activeStatus) setControlState(activeStatus);
+      balanceScreens();
+      if (button) { button.classList.add("flash"); setTimeout(() => button.classList.remove("flash"), 400); }
+    }
+
+    // The Control section shows a feature from the clock it runs on, also when that is not the active one
+    function showFeaturesFromOtherClocks(state) {
+      const list = allClocks();
+      if (list.length < 2) return;
+      for (const f of FEATURES) {
+        const t = featureTargets(f, list);
+        const c = t.find(c => c.status && c.status[f] && c.status[f].state !== "off") || t[0];
+        if (!c || c.active || !c.side.status || !c.side.status[f]) continue;
+        const x = Object.assign({}, c.side.status[f]);
+        const dt = Math.floor((state.at - (c.side.statusAt || state.at)) / 1000);
+        if (x.seconds !== null && x.seconds !== undefined) {
+          if (f === "timer" && (x.state === "running" || x.state === "finished")) x.seconds -= dt;
+          if (f === "stopwatch" && x.state === "running") x.seconds += dt;
+        }
+        state[f] = x;
+      }
+    }
+    // " on Desk, Kitchen" after "Timer" when more than one clock is connected
+    function featurePlace(f) {
+      const list = allClocks();
+      if (list.length < 2) return "";
+      return " \u2192 " + featureTargets(f, list).map(c => clockName(c.id, c.settings)).join(", ");
+    }
+
+    // What each clock shows (only with two or more clocks)
+    function balanceScreens() {
+      const list = allClocks();
+      if (list.length < 2) return;
+      const now = Date.now();
+      for (const f of FEATURES) {
+        const any = list.some(c => runs(f, c.status));
+        if (any && !startedAt[f]) startedAt[f] = now;
+        if (!any) delete startedAt[f];
+      }
+      const urgent = f => list.some(c => c.status && c.status[f] && c.status[f].state === "finished" && runs(f, c.status));
+      const feats = FEATURES.filter(f => startedAt[f])
+        .sort((a, b) => (urgent(b) - urgent(a)) || (startedAt[a] - startedAt[b]));
+      const want = {};
+      for (const f of feats) {               // every running feature on one clock first, in priority order
+        const c = list.find(c => !(c.id in want) && runs(f, c.status));
+        if (c) want[c.id] = f;
+      }
+      for (const c of list) {                // the other clocks: any of their running features, else idle
+        if (!(c.id in want)) want[c.id] = feats.find(f => runs(f, c.status)) || "clock";
+      }
+      for (const c of list) {
+        if (!c.status || (manualUntil[c.id] || 0) > now) continue;
+        const w = want[c.id], changed = lastWanted[c.id] !== w;
+        lastWanted[c.id] = w;
+        // a feature is kept on its clock; "idle" is set once when it ends (buttons on the clock stay free)
+        if (c.status.screen !== w && (w !== "clock" || changed)) {
+          c.req({ command: "show", screen: w }).then(r => {
+            if (r && r.ok && c.side) { c.side.status = Object.assign({}, c.side.status, r); c.side.statusAt = Date.now(); }
+            if (r && r.ok && c.active) setControlState(r);
+          });
+        }
+      }
+    }
+
+    // ---- the other clocks' connections (the same protocol, line by line)
+    function sideRequest(s, obj, ms = 2000) {
+      return new Promise(resolve => {
+        const key = obj.command;
+        const q = s.waiting[key] = s.waiting[key] || [];
+        let done = false;
+        const fin = r => { if (!done) { done = true; resolve(r); } };
+        q.push(fin);
+        setTimeout(() => { const i = q.indexOf(fin); if (i >= 0) q.splice(i, 1); fin(null); }, ms);
+        s.writer.write(encoder.encode(JSON.stringify(obj) + "\n")).catch(() => fin(null));
+      });
+    }
+    async function sideReadLoop(s) {
+      const dec = new TextDecoder();
+      try {
+        for (;;) {
+          const { value, done } = await s.reader.read();
+          if (done) break;
+          s.buf += dec.decode(value, { stream: true });
+          const lines = s.buf.split("\n");
+          s.buf = lines.pop();
+          for (const line of lines) {
+            const i = line.indexOf("{");
+            if (i < 0) continue;
+            let d;
+            try { d = JSON.parse(line.slice(i)); } catch (e) { continue; }
+            const key = d.settings ? "get_settings" : d.command;
+            const q = key && s.waiting[key];
+            if (q && q.length) q.shift()(d);
+          }
+        }
+      } catch (e) {}
+      if (!s.closing) {  // unplugged
+        const i = sideClocks.indexOf(s);
+        if (i >= 0) sideClocks.splice(i, 1);
+        try { await s.port.close(); } catch (e) {}
+        renderClockBar();
+      }
+    }
+    async function closeSide(s) {
+      s.closing = true;
+      const i = sideClocks.indexOf(s);
+      if (i >= 0) sideClocks.splice(i, 1);
+      try { await s.reader.cancel(); s.reader.releaseLock(); } catch (e) {}
+      try { s.writer.releaseLock(); } catch (e) {}
+      try { await s.port.close(); } catch (e) {}
+    }
+    // Open a port as a background clock; null if it is not a clock's settings port (or already connected)
+    async function openSide(p) {
+      try { await p.open({ baudRate: 115200 }); } catch (e) { return null; }
+      const s = { port: p, waiting: {}, buf: "", settings: null, status: null, statusAt: 0 };
+      try { s.writer = p.writable.getWriter(); s.reader = p.readable.getReader(); }
+      catch (e) { try { await p.close(); } catch (e2) {} return null; }
+      sideReadLoop(s);
+      await s.writer.write(encoder.encode("\n"));
+      const st = await sideRequest(s, { command: "get_settings" }, 1500) || await sideRequest(s, { command: "get_settings" }, 1500);
+      const info = st && st.settings ? await sideRequest(s, { command: "get_info" }, 2000) : null;
+      s.id = info && info.ok ? info.id : null;
+      if (!s.id || s.id === activeId() || sideClocks.some(o => o.id === s.id)) { await closeSide(s); return null; }
+      s.settings = st.settings;
+      sideClocks.push(s);
+      if (s.settings.auto_time_sync === true && !syncedIds.has(s.id)) {
+        syncedIds.add(s.id);
+        const tz = showTimezoneSummary();
+        const now = await atFullSecond();
+        await sideRequest(s, Object.assign({ command: "set_timezone" }, tz, tmFields(now, true)));
+      }
+      return s;
+    }
+    // Chrome remembers the clocks picked before: they are connected again without asking
+    async function openOtherClocks() {
+      let ports = [];
+      try { ports = await navigator.serial.getPorts(); } catch (e) {}
+      for (const p of ports) {
+        if (p === port || sideClocks.some(s => s.port === p)) continue;
+        const info = p.getInfo ? p.getInfo() : {};
+        if (info.usbVendorId !== undefined && info.usbVendorId !== 0x239A) continue;
+        await openSide(p);
+        renderClockBar();
+      }
+    }
+    async function addClock() {
+      let p;
+      try { p = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x239A }] }); } catch (e) { return; }
+      if (p === port || sideClocks.some(s => s.port === p)) { alert("This clock is already connected."); return; }
+      const s = await openSide(p);
+      if (!s) alert("No new clock answered on that port. It may be connected already, or it was the clock's " +
+                    "developer port: then pick its other port" + (/Mac/.test(navigator.userAgent) ? " (the one ending in 03)." : "."));
+      renderClockBar();
+    }
+    function afterActiveConnected() {
+      if (activeId()) syncedIds.add(activeId());
+      renderClockBar();
+      if (!othersOpened) { othersOpened = true; openOtherClocks(); }
+    }
+    // Pick another clock: it becomes the active one, the one before stays connected in the background
+    async function switchClock(id) {
+      const target = sideClocks.find(s => s.id === id);
+      if (!target || switchingClock) { renderClockBar(); return; }
+      switchingClock = true;
+      renderClockBar();
+      try {
+        await sendSettings();             // nothing typed is lost
+        const oldPort = port, targetPort = target.port;
+        autoSyncDone = syncedIds.has(id); // set its time once, like any clock connected
+        syncedIds.add(id);
+        await closeSide(target);
+        await closePort();
+        activeStatus = null;
+        if (await openClock(targetPort) !== "ok") alert("That clock did not answer.");
+        if (oldPort) await openSide(oldPort);
+      } finally {
+        switchingClock = false;
+        renderClockBar();
+      }
+    }
+    function renderClockBar() {
+      const sel = document.getElementById("clockPicker");
+      const list = allClocks();
+      sel.innerHTML = "";
+      list.forEach((c, i) => sel.add(new Option((list.length > 1 ? (i + 1) + ". " : "") + clockName(c.id, c.settings), c.id)));
+      sel.value = activeId() || "";
+      sel.disabled = switchingClock || list.length < 2;
+      const idx = list.findIndex(c => c.active);
+      for (const [id, off] of [["clockUp", idx <= 0], ["clockDown", idx < 0 || idx >= list.length - 1]]) {
+        const b = document.getElementById(id);
+        b.classList.toggle("hidden", list.length < 2);
+        b.disabled = off || switchingClock;
+      }
+      renderControl();
+    }
+    function moveClock(delta) {
+      const ids = allClocks().map(c => c.id);
+      const i = ids.indexOf(activeId()), j = i + delta;
+      if (i < 0 || j < 0 || j >= ids.length) return;
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      saveOrder(ids.concat(clockOrder().filter(x => !ids.includes(x))));
+      for (const k in lastWanted) delete lastWanted[k];
+      renderClockBar();
+      balanceScreens();
+    }
+    document.getElementById("clockPicker").addEventListener("change", e => switchClock(e.target.value));
+    document.getElementById("clockUp").addEventListener("click", () => moveClock(-1));
+    document.getElementById("clockDown").addEventListener("click", () => moveClock(1));
+    document.getElementById("addClock").addEventListener("click", addClock);
+    // With two or more clocks: read every clock's state every 2 s and keep their screens right
+    setInterval(async () => {
+      if (!connected || switchingClock || !sideClocks.length) return;
+      const r = await getStatus();
+      for (const s of sideClocks.slice()) {
+        const st = await sideRequest(s, { command: "status" }, 1500);
+        if (st && st.ok) { s.status = st; s.statusAt = Date.now(); }
+      }
+      if (r && r.ok) setControlState(r);
+      balanceScreens();
+    }, 2000);
 
     // ================================================================ Update
     // Releases are published next to this page on GitHub Pages (release/manifest.json + release/files/).

@@ -52,7 +52,7 @@ class ClockScreen(Screen):
             effect_time = (now_ms() % 1000000) / 1000
             self.display.show_time_with_effect(rtc_time, effect_time)
         else:
-            self.display.show_time(rtc_time)
+            self.display.show_idle(rtc_time)
 
     def update(self): pass
 

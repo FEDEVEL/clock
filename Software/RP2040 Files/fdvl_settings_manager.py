@@ -58,6 +58,31 @@ def _flag(json, key, default):
     return value
 
 
+IDLE_SCREENS = ("time", "calendar", "thermometer", "off")
+CLOCK_FEATURES = ("timer", "stopwatch")
+
+
+def _choice(json, key, default, choices):
+    value = json.get(key, default)
+    if value not in choices:
+        raise ValueError("{} must be one of: {}".format(key, ", ".join(choices)))
+    return value
+
+
+def _text(json, key, default, longest):
+    value = json.get(key, default)
+    if not isinstance(value, str) or len(value) > longest:
+        raise ValueError("{} must be text of at most {} characters".format(key, longest))
+    return value
+
+
+def _features(json, key):
+    value = json.get(key, [])
+    if not isinstance(value, list) or any(f not in CLOCK_FEATURES for f in value):
+        raise ValueError("{} must be a list of: {}".format(key, ", ".join(CLOCK_FEATURES)))
+    return [f for f in CLOCK_FEATURES if f in value]  # each once, in a fixed order
+
+
 class Settings:
     """
     All user settings. Creating a Settings object validates the values and raises
@@ -130,6 +155,12 @@ class Settings:
         self.chime_bedtime = _flag(json, "chime_bedtime", False)
         self.chime_volume = _number(json, "chime_volume", 3, 1, 10, True)
 
+        # Several clocks on one PC (setup page): a name, what the clock shows when none of its features
+        # runs (time / calendar "19 d6" / thermometer / off = dark), and the features the page sends to it
+        self.clock_name = _text(json, "clock_name", "", 20)
+        self.idle_screen = _choice(json, "idle_screen", "time", IDLE_SCREENS)
+        self.clock_features = _features(json, "clock_features")
+
         # Used by the setup page / logs only
         self.auto_time_sync = _flag(json, "auto_time_sync", True)
         self.logging_enabled = _flag(json, "logging_enabled", False)
@@ -192,6 +223,10 @@ class Settings:
             "chime_wake": self.chime_wake,
             "chime_bedtime": self.chime_bedtime,
             "chime_volume": self.chime_volume,
+
+            "clock_name": self.clock_name,
+            "idle_screen": self.idle_screen,
+            "clock_features": self.clock_features,
 
             "auto_time_sync": self.auto_time_sync,
             "logging_enabled": self.logging_enabled,

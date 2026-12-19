@@ -47,6 +47,8 @@ from fdvl_ticker import Ticker
 from fdvl_lightsensor import LightSensor, BrightnessMode
 
 class Display:
+    IDLE_SCREEN = "time"   # until the settings are applied
+    FAHRENHEIT = False
 
     def update_settings(self, settings: Settings):
         # Update brightness levels
@@ -87,6 +89,8 @@ class Display:
         self.TEMP_COLOR = settings.temp_color_enabled
         self.TEMP_NEUTRAL_C = settings.temp_color_neutral
         self.TEMP_SPAN_C = settings.temp_color_span
+        self.IDLE_SCREEN = settings.idle_screen
+        self.FAHRENHEIT = settings.temp_fahrenheit
         self.set_room_temp(self.room_c)
 
     # Seven-segment patterns (a, b, c, d, e, f, g)
@@ -405,6 +409,27 @@ class Display:
             return ColorSettings(r = int(v * 255), g = int(p * 255), b = int(q * 255))
         return ColorSettings(r = 0, g = 0, b = 0)
 
+    def show_idle(self, rtc_time: RTCTime):
+        """The clock screen with the idle setting (several clocks on one PC): the time, the calendar
+        ("19 d6": day of the month, weekday with Monday = 1), the room temperature, or dark."""
+        mode = self.IDLE_SCREEN
+        if mode == "time" or rtc_time is None:
+            self.show_time(rtc_time)
+            return
+        if mode == "off":
+            self.show_text("    ", self.day_color)
+            self._remember("off")
+            return
+        color = self.NIGHT_COLOR if self.is_night(rtc_time.hour, rtc_time.min) else self.day_color
+        if mode == "calendar":
+            self.show_text("%2dd%d" % (rtc_time.mday, iso_weekday(rtc_time.year, rtc_time.mon, rtc_time.mday)), color)
+        else:
+            t = self.room_c
+            if t is not None and self.FAHRENHEIT:
+                t = t * 9 / 5 + 32
+            unit = "F" if self.FAHRENHEIT else "C"
+            self.show_text("--°" + unit if t is None else "%2d°%s" % (round(t), unit) if -9 < t < 100 else "%3d%s" % (round(t), unit), color)
+
     def show_time(self, rtc_time: RTCTime, brightness_mode: BrightnessMode = None):
         """Display an RTCTime. Optionally provide a BrightnessMode"""
         if not rtc_time:
@@ -633,3 +658,12 @@ class Display:
         self._show(None)
         self._remember("effect", hours, minutes, dots=True)
         self._shown_blank = h_tens == ' '
+
+
+def iso_weekday(year, month, day):
+    """1 = Monday ... 7 = Sunday (Sakamoto's method)."""
+    t = (0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4)
+    if month < 3:
+        year -= 1
+    w = (year + year // 4 - year // 100 + year // 400 + t[month - 1] + day) % 7  # 0 = Sunday
+    return 7 if w == 0 else w
