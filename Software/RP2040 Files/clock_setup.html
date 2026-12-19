@@ -577,6 +577,7 @@
             <label><input type="checkbox" id="feat_stopwatch"> stopwatch</label>
           </span>
         </div>
+        <p class="note hidden" id="secondaryNote">Used when more than one clock is connected.</p>
       </details>
 
 
@@ -1389,6 +1390,7 @@
       for (const id of ["clock_name", "idle_screen", "feat_timer", "feat_stopwatch"]) {
         document.getElementById(id).disabled = !known("clock_name");
       }
+      showSecondaryUse();
       // the room color fields arrived in °C: show them in the clock's unit (older firmware: guess from the browser)
       tempF = false;
       // °C unless °F was chosen and saved: the browser's language says nothing about it (English and °C is common)
@@ -2272,6 +2274,13 @@
         renderClockBar();
       }
     }
+    // "Secondary use as" only does something with two or more clocks: greyed out (and kept) with one
+    function showSecondaryUse() {
+      const single = allClocks().length < 2;
+      const known = !lastSettings || "clock_features" in lastSettings;
+      for (const id of ["feat_timer", "feat_stopwatch"]) document.getElementById(id).disabled = single || !known;
+      document.getElementById("secondaryNote").classList.toggle("hidden", !single || !known);
+    }
     function renderClockBar() {
       const sel = document.getElementById("clockPicker");
       const list = allClocks();
@@ -2285,6 +2294,7 @@
         b.classList.toggle("hidden", list.length < 2);
         b.disabled = off || switchingClock;
       }
+      showSecondaryUse();
       renderControl();
     }
     function moveClock(delta) {
