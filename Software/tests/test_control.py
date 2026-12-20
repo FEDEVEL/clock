@@ -182,3 +182,42 @@ def test_show_text_lease(make_emu):
     cmd(emu, {"command": "show_text", "text": None})
     emu.run(0.5)
     assert status(emu)["display"]["mode"] == "numbers"
+
+
+def _pm_dots(emu, seconds=6):
+    """pm_dot of the display, sampled every 0.5 s."""
+    seen = []
+    for _ in range(seconds * 2):
+        emu.run(0.5)
+        seen.append(status(emu)["display"]["pm_dot"])
+    return seen
+
+
+def test_running_timer_in_hours_blinks_the_pm_dot(make_emu):
+    """2026-12-20: in h:mm nothing changes for a minute; the PM dot blinks while it runs."""
+    emu = boot(make_emu)
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 2 * 3600})
+    seen = _pm_dots(emu)
+    assert True in seen and False in seen                     # blinks
+    assert status(emu)["display"]["text"][2] == ":"           # the colon stays steady
+    cmd(emu, {"command": "timer", "action": "pause"})
+    assert not any(_pm_dots(emu, 3))                          # paused: dark
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 25 * 60})
+    assert not any(_pm_dots(emu, 3))                          # mm:ss: the seconds show it
+
+
+def test_running_stopwatch_past_an_hour_blinks_the_pm_dot(make_emu):
+    emu = boot(make_emu)
+    cmd(emu, {"command": "stopwatch", "action": "start"})
+    assert not any(_pm_dots(emu, 3))                          # mm:ss
+    for _ in range(4):
+        emu.run(900)                                          # past 1 h, in steps (FirmwareHang guard)
+    seen = _pm_dots(emu)
+    assert True in seen and False in seen
+    cmd(emu, {"command": "stopwatch", "action": "stop"})
+    assert not any(_pm_dots(emu, 3))
+
+
+def test_clock_never_lights_the_pm_dot(make_emu):
+    emu = boot(make_emu)
+    assert not any(_pm_dots(emu, 3))

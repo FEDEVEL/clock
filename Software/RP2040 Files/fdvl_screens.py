@@ -145,7 +145,8 @@ class TimerScreen(Screen):
             color = self.display.TIMER_NEGATIVE_COLOR
             if self.ticker.get_tick() % 2:
                 color = ColorSettings(r=color.r // 4, g=color.g // 4, b=color.b // 4)
-        self.display.show_seconds(timer_seconds, None, color, True)  # same brightness as the clock
+        self.display.show_seconds(timer_seconds, None, color, True,  # same brightness as the clock
+                                  running=self.paused is None)
 
     def update(self) -> bool:
         if self.reference_tick is None:
@@ -227,7 +228,8 @@ class StopwatchScreen(Screen):
         return {"state": "running" if self.running else "stopped", "seconds": self.seconds()}
 
     def render(self):
-        self.display.show_seconds(self.seconds(), None, self.display.STOPWATCH_COLOR, True)  # same brightness as the clock
+        self.display.show_seconds(self.seconds(), None, self.display.STOPWATCH_COLOR, True,  # same brightness as the clock
+                                  running=self.running)
     
     def update(self):
         pass

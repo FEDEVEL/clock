@@ -220,6 +220,7 @@ class Display:
         self._shown_small = 0
         self._shown_negative = False
         self._shown_dots = False
+        self._shown_pm_dot = False
         self._shown_blank = False  # first digit dark (hour without leading zero)
         self._shown_color = self.OFF
 
@@ -245,6 +246,7 @@ class Display:
             "total_ma": round(BASE_MA + self.current_ma),  # estimate for the whole clock
             "units": round(self.units, 3),                 # S of the power model
             "limited": self.limited,
+            "pm_dot": self._shown_mode == "numbers" and self._shown_pm_dot,
         }
 
     def _remember(self, mode, big=0, small=0, negative=False, dots=False, color=None):
@@ -253,6 +255,7 @@ class Display:
         self._shown_small = small
         self._shown_negative = negative
         self._shown_dots = dots
+        self._shown_pm_dot = False
         self._shown_color = color if color is not None else self.OFF
         self._shown_blank = False
 
@@ -355,7 +358,8 @@ class Display:
         return hours // 10 if hours >= 10 or self.HOUR_LEADING_ZERO else ' '
 
     def display_numbers(self, big, small, dots_always_on, color, brightness_mode = None, is_negative = False,
-                        is_time = False):
+                        is_time = False, pm_dot = False):
+        """pm_dot: light LED231 (the dot otherwise meant for PM), e.g. "running" for a timer in h:mm."""
         if self.color_override is not None:
             color = self.color_override
         if self.all_on_override:
@@ -381,9 +385,10 @@ class Display:
         dot_color = color if dots_always_on else (color if self.ticker.get_tick() % 2 else self.OFF)
         self.pixels2[0] = dot_color.to_tuple()  # LED229
         self.pixels2[1] = dot_color.to_tuple()  # LED230
-        self.pixels2[2] = self.OFF.to_tuple()   # LED231
+        self.pixels2[2] = (color if pm_dot else self.OFF).to_tuple()   # LED231
         self._show(color)
         self._remember("numbers", big, small, is_negative, dot_color is not self.OFF, color)
+        self._shown_pm_dot = bool(pm_dot)
         self._shown_blank = h_tens == ' '
 
 
@@ -545,7 +550,8 @@ class Display:
         self._show(self.DEFAULT_COLOR)
         self._remember("no_time", color=self.DEFAULT_COLOR)
 
-    def show_seconds(self, seconds: int, brightness_mode: BrightnessMode, color: ColorSettings, dots_always_on: False):
+    def show_seconds(self, seconds: int, brightness_mode: BrightnessMode, color: ColorSettings, dots_always_on: False,
+                     running=False):
         """
         Display a specific amount of seconds (s), appropriately converted. If 0 <= s < 3600 display in a MM:SS format.
 
@@ -557,6 +563,10 @@ class Display:
 
         Dots will flash dependin gon the dots_always_on value. Additionally, you can set the color and the brightness
         mode of the display.
+
+        running: in HH:MM nothing changes for a minute, so the dot otherwise meant for PM (LED231) blinks
+        once a second while it runs (Robert, 2026-12-20). The colon stays steady: a blinking colon would
+        look like the clock. In MM:SS the seconds show it already.
         """
         abs_seconds = abs(seconds)
         is_negative = seconds < 0
@@ -570,7 +580,8 @@ class Display:
             hours = abs_seconds // 3600
             minutes = (abs_seconds % 3600) // 60
             
-            self.display_numbers(hours, minutes, dots_always_on, color, brightness_mode)
+            self.display_numbers(hours, minutes, dots_always_on, color, brightness_mode,
+                                 pm_dot=running and self.ticker.get_tick() % 2 == 0)
 
     def show_time_with_effect(self, rtc_time: RTCTime, effect_time):
         """Display HH:MM with snake rainbow effect. effect_time: seconds (float, kept small)."""
