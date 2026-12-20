@@ -32,23 +32,44 @@ If you just would like to open and have a look at the Schematic and PCB, you can
 # User Manual (How to use this clock)
 **First time:** flash CircuitPython and copy the firmware to the clock, see [Software/README.md](Software/README.md).
 
-**Buttons** (`UP`, `DOWN`, `BOTTOM`):
-- **Clock** (start screen): shows the time; brightness follows the room light. Hold `BOTTOM` for a rainbow effect.
+## The setup page: https://fedevel.github.io/clock/
+Connect the clock to a computer with a USB cable (without holding `BOTTOM`), open
+**https://fedevel.github.io/clock/** in Chrome or Edge and press Connect. Nothing to install; the page
+talks to the clock over USB. (The same page is in the repository: `Software/RP2040 Files/clock_setup.html`.)
+
+On the page you can:
+- **Control** the clock: start, stop and reset the timer and the stopwatch, show the clock, timer or stopwatch;
+- **This clock**: give it a name, choose what it shows when nothing runs (**Default use**: time, calendar
+  "19 d6", room temperature, or off), and its own **time zone** (e.g. China time on a second clock);
+- **Alarms and reminders** (up to 8): every day, on chosen days, or once (then switched off or deleted).
+  An alarm beeps and breathes amber for up to a minute: a short press of any button snoozes for 5 minutes,
+  a 2 s hold stops it. A reminder beeps twice. A short label (up to 4 characters) can be shown;
+- **Time**: the clock gets the computer's time with summer/winter time changes for the next 20 years
+  (anywhere in the world), automatically on every connect;
+- **Colors, Brightness, Night time, Wake-up, Bedtime**: day and night colors, automatic brightness that
+  follows the room light (on by default), a wake-up display (the digits slowly change color before your
+  wake-up time) and a bedtime display; optionally a color that turns bluer/redder with the room temperature;
+- **Sounds**: beep pattern and pitch; the timer can be muted at night (alarms always ring);
+- **Update**: when a newer firmware is released, the page offers "Update to ..." (safe: a cut cable or power
+  cut during an update changes nothing);
+- **Advanced**: brightness levels, timer/stopwatch colors, "05:57" or " 5:57", the clock's event log.
+
+**Several clocks:** connect more than one and the page shows a list; settings are per clock. A timer or
+stopwatch started on the page runs on a clock that is free (**Secondary use as** says which clock may take
+it), or on the selected clock with **Run on the selected clock**.
+
+## Buttons (`UP`, `DOWN`, `BOTTOM`)
+- **Clock** (start screen): shows its default use (time, calendar, temperature). Hold `BOTTOM` for a rainbow effect.
 - **Timer**: press `UP` from the clock. `UP` +5 s, `DOWN` +1 min, hold `BOTTOM` to reset, `BOTTOM` back to the clock. It beeps at zero, even in the background.
 - **Stopwatch**: press `DOWN` from the clock. `UP` start/pause, `DOWN` reset (when paused), `BOTTOM` back.
+- **While an alarm rings**: short press = snooze 5 min, hold 2 s = stop.
 
-**Settings and time:** connect the clock to a computer (without holding `BOTTOM`) and open
-`Software/RP2040 Files/clock_setup.html` in Chrome or Edge. Choose the clock's port (the second one),
-then you can:
-- set the time: the clock gets the computer's time and time zone, including summer/winter time changes for the next 20 years (anywhere in the world), and can sync automatically on every connect;
-- set colors, brightness for bright/normal/dark rooms, a night color, and a wake-up display (the digits and the colon slowly change color before your wake-up time) and a bedtime display (the same, from the day color to the night color, in the hour before the night starts);
-- choose " 5:57" (default) or "05:57" for the hours 0-9 (Misc → Leading zero for hours);
-- see the clock's event log (restarts, power cuts, time corrections).
-
-**Good to know:**
+## Good to know
 - The RTC has a backup battery, so the time is kept without USB power.
 - On a computer's USB port the whole clock stays under 500 mA (USB 2.0); on a charger under 1 A. Very bright settings are dimmed automatically.
 - Settings are stored in a power-safe way: unplugging the clock at any moment cannot damage its program.
+- The room temperature is estimated from the sensor in the RTC chip minus the clock's own warmth (within
+  about ±0.3 °C on a clock in its box, measured against a thermometer overnight).
 - The light sensor's pull-up resistor can be 10 kΩ or 100 kΩ; the firmware detects which one is fitted.
 
 All details, settings and commands: [Software/RP2040 Files/README.md](Software/RP2040%20Files/README.md).

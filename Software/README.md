@@ -1,7 +1,7 @@
 # What is here
 - Circuitpython (file adafruit-circuitpython-raspberry_pi_pico-en_US-10.3.2.uf2)
 - Clock firmware source files (inside of RP2040 Files)
-- Clock configuration website (RP2040 Files/clock_setup.html)
+- Clock configuration website: https://fedevel.github.io/clock/ (source: RP2040 Files/clock_setup.html)
 - Emulator and automated tests (emulator/, tests/): run the firmware on a computer, see emulator/README.md
 
 # To flash the firmware

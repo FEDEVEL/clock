@@ -12,7 +12,7 @@ You must upload the necessary files to your device. To do this:
 
     You do **not** have to include the `clock_setup.html` or `README.md` files.
 2. The clock should start running automatically, if it doesn't, you may try reseting using the `RST` button. 
-3. If you want to change any settings, disconnect the clock and connect it **without** holding the `BOTTOM` button. You may then open `clock_setup.html`, select your board's data port (on my device it's the COM port with the higher number), and change any settings. Remember to send them to the device via the button at the bottom of the page. The page tells you whether the clock saved them or why it refused them.
+3. If you want to change any settings, disconnect the clock and connect it **without** holding the `BOTTOM` button. You may then open the setup page, https://fedevel.github.io/clock/ (or `clock_setup.html` from this folder) in Chrome or Edge, press Connect and change any settings. Changes are saved on the clock automatically; the page shows "saved", or why the clock refused a value.
 
     Settings are saved in the power-safe store, so this works in USB drive mode too.
 
@@ -40,6 +40,12 @@ The clock comes with 3 screens:
     - Press `UP` to pause and resume the stopwatch.
     - Press `DOWN` to reset the stopwatch. This only works if it is currently paused.
     - Press `BOTTOM` to return back to the TIME screen.
+
+- **Default use** (`idle_screen`): what the clock shows when nothing runs: `time`, `calendar` ("19 d6": day of the month and ISO weekday, 1 = Monday), `thermometer` (room temperature) or `off`. `clock_features` (timer, stopwatch) says which uses the page may give it when several clocks are connected.
+- **Time zone per clock** (`time_zone`, IANA name, "" = the computer's): the page computes that zone's offset table and sends it with `set_timezone`; the clock only stores the choice.
+- **Alarms and reminders** (`alarms`, up to 8): `{"time": "07:00", "days": "1111100" (Monday first, "0000000" = once), "kind": "alarm"|"reminder", "label": "" (up to 4 characters the display can draw), "on": true, "delete": false}`. An alarm rings up to 60 s (beeps, breathing amber at 1-3x the room brightness); short press = snooze 5 min, hold 2 s = stop. A reminder gives 2 beeps and 3 breaths. A once-entry switches itself off afterwards, or deletes itself with `"delete": true`. Each entry rings at most once a day (also on the repeated hour when the clocks go back). Serial command `alarm`: `stop`, `snooze`, `status`, `try`.
+- **Room temperature** (`fdvl_roomtemp.py`): the RTC's sensor minus a model of the board's own heat (the clock itself and the LEDs, left and right digits, 12 min lag). The model's state is kept in the RTC's battery-backed RAM every 10 s, so a restart or update continues warm instead of reading too high. Checked against a thermometer on 19-20 Dec 2026: within ±0.15 °C per hour overnight on a clock in its box (a bare PCB without the box reads ~1.3 °C low).
+- **Automatic brightness** (`auto_brightness`, default on) follows the light sensor; `buzzer_night_mute` mutes the timer during the night hours (alarms still ring).
 
 ## Structure
 
