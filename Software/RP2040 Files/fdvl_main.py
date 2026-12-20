@@ -406,6 +406,8 @@ def main(slot=""):
             edge["until"] = now + SECOND_WAIT_MS
         if edge["until"] is not None:
             t = rtc.update(now, force=True)
+            if t is not None and t.sec != edge["sec"]:
+                ticker.sync_phase(t.sec)  # blink on the RTC's even seconds, like every other clock
             if t is None or t.sec != edge["sec"] or now >= edge["until"]:
                 edge["until"] = None
         else:

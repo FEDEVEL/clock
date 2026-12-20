@@ -19,6 +19,9 @@ class Ticker:
     """
     def __init__(self, pin):
         self.tick = 0
+        # tick + phase is even when the RTC's second is even (set by the main loop from the RTC), so
+        # every connected clock blinks its colon / dots together (their RTCs are set from one computer)
+        self.phase = 0
         self.last_edge_ms = None  # now_ms() when a new tick was seen (for timing/drift checks)
         self.counter = None
         if countio is not None:
@@ -61,3 +64,11 @@ class Ticker:
 
     def get_tick(self):
         return self.tick
+
+    def blink(self):
+        """True during even seconds of the RTC: the "on" half of every 1 Hz blink."""
+        return (self.tick + self.phase) % 2 == 0
+
+    def sync_phase(self, rtc_sec):
+        """Call with the RTC's second right after it changed (the tick that belongs to it)."""
+        self.phase = (rtc_sec - self.tick) % 2

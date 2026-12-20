@@ -221,3 +221,26 @@ def test_running_stopwatch_past_an_hour_blinks_the_pm_dot(make_emu):
 def test_clock_never_lights_the_pm_dot(make_emu):
     emu = boot(make_emu)
     assert not any(_pm_dots(emu, 3))
+
+
+@pytest.mark.parametrize("start_sec", [0, 1, 37])
+def test_colon_and_pm_dot_blink_with_the_rtc_seconds(make_emu, start_sec):
+    """2026-12-20: two clocks blinked in opposite phases (the colon of one, the timer dot of the other).
+    Now every blink is "on" during the RTC's even seconds, whenever the clock started."""
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0, start_sec), settings=settings(dots_always_on=False))
+    emu.run(2.3)
+    for _ in range(8):
+        emu.run(0.5)
+        st = status(emu)
+        sec = int(st["time"][-2:])
+        if st["since_tick_ms"] < 150:
+            continue                                          # right at the edge: either is fine
+        assert (st["display"]["text"][2] == ":") == (sec % 2 == 0), (st["time"], st["display"]["text"])
+    cmd(emu, {"command": "timer", "action": "start", "seconds": 2 * 3600})
+    for _ in range(8):
+        emu.run(0.5)
+        st = status(emu)
+        sec = int(st["time"][-2:])
+        if st["since_tick_ms"] < 150:
+            continue
+        assert st["display"]["pm_dot"] == (sec % 2 == 0), (st["time"], st["display"])

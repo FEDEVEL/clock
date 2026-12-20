@@ -382,7 +382,7 @@ class Display:
         self.display_digit(self.pixels1, h_units, 7, color)
         self.display_digit(self.pixels1, m_tens, 14, color)
         self.display_digit(self.pixels1, m_units, 21, color)
-        dot_color = color if dots_always_on else (color if self.ticker.get_tick() % 2 else self.OFF)
+        dot_color = color if dots_always_on or self.ticker.blink() else self.OFF
         self.pixels2[0] = dot_color.to_tuple()  # LED229
         self.pixels2[1] = dot_color.to_tuple()  # LED230
         self.pixels2[2] = (color if pm_dot else self.OFF).to_tuple()   # LED231
@@ -519,7 +519,7 @@ class Display:
                 else:
                     self.pixels1[idx] = self.OFF.to_tuple()
         colon = wake if filled >= left else sleep  # the colon is part of the bar: wake color once the hours are full
-        dot_color = colon if self.DOTS_ALWAYS_ON or self.ticker.get_tick() % 2 else self.OFF
+        dot_color = colon if self.DOTS_ALWAYS_ON or self.ticker.blink() else self.OFF
         self.pixels2[0] = dot_color.to_tuple()
         self.pixels2[1] = dot_color.to_tuple()
         self.pixels2[2] = self.OFF.to_tuple()
@@ -581,7 +581,7 @@ class Display:
             minutes = (abs_seconds % 3600) // 60
             
             self.display_numbers(hours, minutes, dots_always_on, color, brightness_mode,
-                                 pm_dot=running and self.ticker.get_tick() % 2 == 0)
+                                 pm_dot=running and self.ticker.blink())  # with the clocks' colons
 
     def show_time_with_effect(self, rtc_time: RTCTime, effect_time):
         """Display HH:MM with snake rainbow effect. effect_time: seconds (float, kept small)."""
