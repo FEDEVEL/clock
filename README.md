@@ -45,7 +45,8 @@ On the page you can:
   An alarm beeps and breathes amber for up to a minute: a short press of any button snoozes for 5 minutes,
   a 2 s hold stops it. A reminder beeps twice. A short label (up to 4 characters) can be shown;
 - **Time**: the clock gets the computer's time with summer/winter time changes for the next 20 years
-  (anywhere in the world), automatically on every connect;
+  (anywhere in the world), automatically on every connect; the page measures the result, so every clock's
+  second starts within a few ms of the computer's and several clocks blink their colons together;
 - **Colors, Brightness, Night time, Wake-up, Bedtime**: day and night colors, automatic brightness that
   follows the room light (on by default), a wake-up display (the digits slowly change color before your
   wake-up time) and a bedtime display; optionally a color that turns bluer/redder with the room temperature;
@@ -60,7 +61,7 @@ it), or on the selected clock with **Run on the selected clock**.
 
 ## Buttons (`UP`, `DOWN`, `BOTTOM`)
 - **Clock** (start screen): shows its default use (time, calendar, temperature). Hold `BOTTOM` for a rainbow effect.
-- **Timer**: press `UP` from the clock. `UP` +5 s, `DOWN` +1 min, hold `BOTTOM` to reset, `BOTTOM` back to the clock. It beeps at zero, even in the background.
+- **Timer**: press `UP` from the clock. `UP` +5 s, `DOWN` +1 min, hold `BOTTOM` to reset, `BOTTOM` back to the clock. It beeps at zero, even in the background. Above 1 hour it shows h:mm, and the small dot at the bottom right blinks while it runs (dark when paused); the stopwatch does the same.
 - **Stopwatch**: press `DOWN` from the clock. `UP` start/pause, `DOWN` reset (when paused), `BOTTOM` back.
 - **While an alarm rings**: short press = snooze 5 min, hold 2 s = stop.
 
