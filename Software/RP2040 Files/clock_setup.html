@@ -2016,6 +2016,51 @@
       return new Date(Math.floor(Date.now() / 1000) * 1000);
     }
 
+    // Where the clock's second starts compared with the computer's, in ms (-500..500; + = late), or
+    // null. ping() asks for status and returns { r, d0: Date.now() when sent, rt: round trip ms }; the
+    // clock answered about halfway through, since_tick_ms after its second began.
+    async function secondPhase(ping) {
+      const vals = [];
+      for (let i = 0; i < 10 && vals.length < 5; i++) {
+        const p = await ping();
+        if (!p || !p.r || typeof p.r.since_tick_ms !== "number" || p.rt > 150) continue;
+        const edge = p.d0 + p.rt / 2 - p.r.since_tick_ms;
+        let ph = ((edge % 1000) + 1000) % 1000;
+        if (ph > 500) ph -= 1000;
+        vals.push(ph);
+      }
+      if (vals.length < 3) return null;
+      vals.sort((a, b) => a - b);
+      return vals[Math.floor(vals.length / 2)];
+    }
+
+    // Sets the time so that the clock's second starts with the computer's (within ~15 ms), on any
+    // computer and clock: each clock takes its own time to receive, read and write the time (two clocks
+    // were 56 ms apart, 2026-12-20), so the result is measured and the time sent again, earlier or later
+    // by what was measured (at most 2 more times). send(obj) sends a command and returns its reply.
+    async function setTimePrecisely(send, ping, tz) {
+      let lead = 0, first = null, phase = null;
+      for (let round = 0; round < 3; round++) {
+        const next = Math.ceil((Date.now() + 150 + Math.max(lead, 0)) / 1000) * 1000;
+        await sleep(Math.max(0, next + 5 - lead - Date.now()));
+        const reply = await send(Object.assign({ command: "set_timezone" }, tz, tmFields(new Date(next), true)));
+        if (!first) first = reply;
+        if (!reply || !reply.ok) return { reply: first, phase: null };
+        await sleep(1300);  // the RTC shows the new time (and its new second) about 1 s after a write
+        phase = await secondPhase(ping);
+        if (phase === null || Math.abs(phase) <= 15) break;
+        lead = Math.min(600, Math.max(-300, lead + phase));
+      }
+      return { reply: first, phase };
+    }
+
+    async function pingMain() {
+      while (statusPromise) { try { await statusPromise; } catch (e) {} }
+      const d0 = Date.now(), t0 = performance.now();
+      const r = await getStatus();
+      return { r, d0, rt: performance.now() - t0 };
+    }
+
     function setSyncStatus(text) {
       document.getElementById("syncStatus").textContent = text;
     }
@@ -2028,8 +2073,9 @@
       try {
         const tz = showTimezoneSummary();
         setSyncStatus("Setting the time…");
-        const now = await atFullSecond();
-        const reply = await request(Object.assign({ command: "set_timezone" }, tz, tmFields(now, true)));
+        const done = await setTimePrecisely(obj => request(obj), pingMain, tz);
+        const reply = done.reply;
+        if (done.phase !== null) console.log("time set, second within", Math.round(done.phase), "ms of the computer's");
         if (reply && reply.ok) {
           const d = reply.diff_s;
           let text;
@@ -2490,8 +2536,11 @@
         syncedIds.add(s.id);
         const zone = s.settings.time_zone && zoneValid(s.settings.time_zone) ? s.settings.time_zone : "";
         const tz = timezoneTable(Date.now(), zone);  // each clock its own time zone
-        const now = await atFullSecond();
-        await sideRequest(s, Object.assign({ command: "set_timezone" }, tz, tmFields(now, true)));
+        await setTimePrecisely(obj => sideRequest(s, obj), async () => {
+          const d0 = Date.now(), t0 = performance.now();
+          const r = await sideRequest(s, { command: "status" }, 1500);
+          return { r, d0, rt: performance.now() - t0 };
+        }, tz);
       }
       return s;
     }
