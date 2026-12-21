@@ -140,10 +140,10 @@ class TimerScreen(Screen):
         if timer_seconds > 0:
             color = self.display.TIMER_POSITIVE_COLOR
         else:
-            # Overtime blinks (bright / dim every second): it then differs from a red clock
-            # (night color, red themes) and catches the eye like an alarm.
+            # While the alarm sounds, overtime blinks (bright / dim every second): it catches the eye
+            # like the alarm. Then it stays steady (Robert, 2026-12-21: it flashed all night).
             color = self.display.TIMER_NEGATIVE_COLOR
-            if not self.ticker.blink():  # bright in the "on" half, like every clock's colon
+            if -timer_seconds < self.buzzer.alarm_seconds() and not self.ticker.blink():  # bright in the "on" half, like every clock's colon
                 color = ColorSettings(r=color.r // 4, g=color.g // 4, b=color.b // 4)
         self.display.show_seconds(timer_seconds, None, color, True,  # same brightness as the clock
                                   running=self.paused is None)

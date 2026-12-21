@@ -96,16 +96,21 @@ def test_timer_runs_out_beeps_and_goes_negative(make_emu):
     assert_alive(emu)
 
 
-def test_overtime_blinks_bright_and_dim(make_emu):
+def test_overtime_blinks_only_while_the_alarm_sounds(make_emu):
     emu = boot(make_emu)
     emu.press("UP")
-    emu.run(0.5)
-    emu.run(8)
+    assert emu.run_until_condition(lambda e: e.display.digits_str == "0000", timeout=8, step=0.05)
     seen = set()
-    for _ in range(6):
-        emu.run(0.5)
+    for _ in range(7):  # the alarm (0.9 s by default) and at least 2 s: one bright, one dim second
+        emu.run(0.25)
         seen.add(emu.display.color)
     assert seen == {RED, (63, 0, 0)}
+    emu.run(1.5)
+    seen = set()
+    for _ in range(8):  # then steady: it flashed all night (2026-12-21)
+        emu.run(0.5)
+        seen.add(emu.display.color)
+    assert seen == {RED}
 
 
 def test_timer_in_background_takes_focus_and_beeps(make_emu):

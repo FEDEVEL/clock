@@ -48,6 +48,12 @@ class Buzzer:
             return
         self.buzz(self.alarm_cycles, [self.alarm_beep_duration, self.alarm_stop_duration])
 
+    def alarm_seconds(self):
+        """How long the timer's overtime flashes: as long as the alarm pattern lasts (also when muted at
+        night), in whole seconds and at least 2, so one bright and one dim second always show."""
+        s = self.alarm_cycles * (self.alarm_beep_duration + self.alarm_stop_duration)
+        return max(2, int(s) + (1 if s > int(s) else 0))
+
     MAX_TEST_MS = 5000
 
     def test_tone(self, frequency: int, duty: float, seconds: float):
