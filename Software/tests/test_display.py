@@ -127,19 +127,24 @@ def test_minimum_brightness(make_emu):
     assert emu.display.brightness == pytest.approx(0.07)
 
 
-@pytest.mark.parametrize("usb, limit", [(True, 500), (False, 1000)])
-def test_current_limit_dims_only_heavy_frames(make_emu, usb, limit):
-    # white "08:08" at full brightness: S = 28 LEDs x 3 = 84 channel units -> dimmed to the limit
+@pytest.mark.parametrize("usb", [True, False])
+def test_current_limit_dims_only_heavy_frames(make_emu, usb):
+    # white "08:08" at full brightness: S = 28 LEDs x 3 = 84 channel units, ~990 mA
     emu = make_emu(rtc_time=DT(2026, 1, 10, 8, 8), light=10000,
                    settings=settings(bright_brightness=1.0, display_default_color="255,255,255", dots_always_on=True))
     emu.fake["supervisor"].runtime.usb_connected = usb
     emu.run(1)
     st = emu.fw("display").shown()
-    assert st["limited"] is True
-    # the limiter keeps (model x 1.05 + 10 mA) at the limit, so the estimate itself is a bit lower
-    assert st["total_ma"] * 1.05 + 10 == pytest.approx(limit, abs=2)
     lit = 6 + 7 + 2 + 6 + 7  # "08:08": 0, 8, colon, 0, 8
-    assert emu.display.brightness == pytest.approx(st["units"] / (lit * 3), rel=1e-3)
+    if usb:
+        # on a computer it is dimmed: the limiter keeps (model x 1.05 + 10 mA) at 500 mA
+        assert st["limited"] is True
+        assert st["total_ma"] * 1.05 + 10 == pytest.approx(500, abs=2)
+        assert emu.display.brightness == pytest.approx(st["units"] / (lit * 3), rel=1e-3)
+    else:
+        # a charger (1.5 A) allows it at full brightness
+        assert st["limited"] is False and emu.display.brightness == pytest.approx(1.0)
+        assert st["units"] == pytest.approx(lit * 3, rel=1e-3)
     # a dim frame is not touched
     emu2 = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings(bright_brightness=0.1), light=10000)
     emu2.run(1)
@@ -147,7 +152,7 @@ def test_current_limit_dims_only_heavy_frames(make_emu, usb, limit):
     assert emu2.display.brightness == pytest.approx(0.1)
 
 
-@pytest.mark.parametrize("usb, cap", [(True, 500), (False, 1000)])
+@pytest.mark.parametrize("usb, cap", [(True, 500), (False, 1500)])
 def test_no_setting_or_test_command_can_exceed_the_hard_current_caps(make_emu, usb, cap):
     import json as _json
     from .test_settings import get_settings
@@ -155,18 +160,19 @@ def test_no_setting_or_test_command_can_exceed_the_hard_current_caps(make_emu, u
     emu.fake["supervisor"].runtime.usb_connected = usb
     emu.run(1)
     # settings above the caps are refused and the old ones are kept
-    for key, value in (("current_limit_pc_ma", 501), ("current_limit_charger_ma", 1001)):
+    for key, value in (("current_limit_pc_ma", 501), ("current_limit_charger_ma", 1501)):
         emu.received_json()
         emu.send({"command": "set_settings", key: value})
         emu.run(0.5)
         assert any(r.get("ok") is False for r in emu.received_json())
     got = get_settings(emu)
-    assert got["current_limit_pc_ma"] == 500 and got["current_limit_charger_ma"] == 1000
+    assert got["current_limit_pc_ma"] == 500 and got["current_limit_charger_ma"] == 1500
     # the test command at full white, all segments on, is still held at the cap
     emu.send({"command": "test_display", "brightness": 1.0, "color": "255,255,255", "all_on": True})
     emu.run(0.5)
     st = emu.fw("display").shown()
-    assert st["limited"] is True and st["total_ma"] <= cap
+    # on a computer it is held at 500 mA; on a charger all white (~1.1 A) is already under 1.5 A
+    assert st["limited"] is usb and st["total_ma"] * 1.05 + 10 <= cap + 1
     # even a settings file edited by hand cannot raise the cap
     disp = emu.fw("display")
     disp.CURRENT_LIMIT_PC_MA = disp.CURRENT_LIMIT_CHARGER_MA = 3000
@@ -199,17 +205,19 @@ def test_single_led_test_command_lights_only_those_leds_and_keeps_the_cap(make_e
     assert disp.pixel_override is None and sum(sum(p) for p in disp.pixels1) > 0
 
 
-def test_power_model_matches_the_ppk2_measurements(make_emu):
+def test_power_model_matches_the_joulescope_measurements(make_emu):
     import types
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings())
     emu.run(0.5)
     disp_mod = types.SimpleNamespace(**type(emu.fw("display"))._show.__globals__)  # firmware module
-    # measured on the real clock (data/power_model): one channel at 255 = +17.6 mA,
-    # 31 LEDs green 100 = +243.6 mA, 31 LEDs white 40 = +308.1 mA (black = 93.5 mA)
-    assert disp_mod.led_ma(1.0) == pytest.approx(17.7, abs=0.5)
-    assert disp_mod.led_ma(31 * 100 / 255) == pytest.approx(243.6, rel=0.03)
-    assert disp_mod.led_ma(31 * 120 / 255) == pytest.approx(308.1, rel=0.03)
+    # measured on the real clock with the Joulescope (2026-12-21, whole clock): black 54.8 mA,
+    # 1 red at 255 = 65.9, 16 red at 255 = 234.2, 24 red at 100 = 160.2, 10 white at 40 = 107.5
+    for units, ma in ((0, 54.8), (1, 65.9), (16, 234.2), (24 * 100 / 255, 160.2), (30 * 40 / 255, 107.5)):
+        assert disp_mod.BASE_MA + disp_mod.led_ma(units) == pytest.approx(ma, abs=1.5)
     # the limiter's allowance is safe: estimate x 1.05 + 10 stays at or under the limit
-    for limit in (150, 500, 1000):
+    for limit in (150, 500, 1000, 1500):
         u = disp_mod.max_units(limit)
         assert (disp_mod.BASE_MA + disp_mod.led_ma(u)) * 1.05 + 10 <= limit + 1e-6
+    assert disp_mod.max_units(50) == 0
+    # the room-temperature model keeps the current it was calibrated with
+    assert disp_mod.led_heat_ma(1.0) == pytest.approx(17.7, abs=0.1)

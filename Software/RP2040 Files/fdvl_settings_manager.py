@@ -129,9 +129,9 @@ class Settings:
         # the three levels; brightness_offset shifts it in doublings (+1 = twice as bright)
         self.auto_brightness = _flag(json, "auto_brightness", True)  # on by default since 2026-12-19
         self.brightness_offset = _number(json, "brightness_offset", 0, -4, 4)
-        # Whole-clock current limits (mA); the firmware never goes above 500 / 1000 anyway
+        # Whole-clock current limits (mA); the firmware never goes above 500 / 1500 anyway
         self.current_limit_pc_ma = _number(json, "current_limit_pc_ma", 500, 150, 500, True)
-        self.current_limit_charger_ma = _number(json, "current_limit_charger_ma", 1000, 150, 1000, True)
+        self.current_limit_charger_ma = _number(json, "current_limit_charger_ma", 1500, 150, 1500, True)
 
         # Wake-up progress: during the last wake_window_minutes before the wake time the lit
         # segments fill with wake_color (in reading order), then all stay wake_color for wake_hold_minutes.

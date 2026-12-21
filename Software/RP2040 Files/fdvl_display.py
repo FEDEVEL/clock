@@ -6,31 +6,28 @@ try:
 except ImportError:
     supervisor = None
 
-import math
 
-# Power model of the whole clock at the 5 V USB input, fitted to PPK2 measurements (2026-12-13,
-# tools/powermeasure.py + tools/powermodel.py, data in data/power_model/):
-#   I = BASE_MA + LED_A * S + LED_B * S^2
+# Power model of the whole clock at the 5 V USB input, measured with a Joulescope JS320 and checked
+# against a USB power meter (2026-12-21, board 1; the earlier PPK2 model read ~1.7x too high):
+#   I = BASE_MA + LED_A * S
 #   S = sum over all LEDs and channels of value / 255 * brightness (one full channel = 1)
-# Each channel costs 17.5 mA at 255, the same for red, green and blue and for every LED, linear in
-# the value; colors add up. The S^2 term: the cost per channel grows with the total load
-# (+10 % at ~240 mA of LED current). Fit error: under 1 mA up to S = 15, +3 % at S = 27.
-# MCU activity moves BASE by -2 (sleep) to +8 mA (flash writes).
-BASE_MA = 93.5
-LED_A = 17.5
-LED_B = 0.2285
+# Each channel costs 11.13 mA at 255, the same for red, green and blue, linear in the value
+# (21 frames up to S = 17.4 and 93 lit channels: error under 1.5 mA). MCU spikes add ~+35 mA for
+# microseconds. Peaks: each LED runs its own ~1 kHz PWM, unsynchronized, so the short-time current
+# is the mean plus random overlaps, far below "every lit channel on at once".
+BASE_MA = 55.0
+LED_A = 11.13
 # The limiter is stricter than the estimate: model x 1.05 + 10 mA (MCU peaks, model error)
 LIMIT_SCALE = 1.05
 LIMIT_EXTRA_MA = 10
 # Hard ceilings for the whole clock. Settings and test commands can only go lower, never higher.
 HARD_LIMIT_USB_HOST_MA = 500   # a computer's USB 2.0 port
-HARD_LIMIT_MA = 1000           # any supply
-
+HARD_LIMIT_MA = 1500           # a charger (the whole clock draws at most ~1.11 A: all white + buzzer)
 
 
 def led_ma(units):
     """Estimated LED current (mA) for S channel units."""
-    return LED_A * units + LED_B * units * units
+    return LED_A * units
 
 
 def max_units(limit_ma):
@@ -38,7 +35,13 @@ def max_units(limit_ma):
     budget = (limit_ma - LIMIT_EXTRA_MA) / LIMIT_SCALE - BASE_MA
     if budget <= 0:
         return 0.0
-    return (-LED_A + math.sqrt(LED_A * LED_A + 4 * LED_B * budget)) / (2 * LED_B)
+    return budget / LED_A
+
+
+def led_heat_ma(units):
+    """LED current as the room-temperature model was calibrated (the 2026-12-13 PPK2 model, ~1.7x the
+    real current). fdvl_roomtemp's degrees-per-watt coefficients were fitted to this, so it stays."""
+    return 17.5 * units + 0.2285 * units * units
 
 
 from fdvl_settings_manager import Settings, ColorSettings
@@ -287,7 +290,7 @@ class Display:
             self.brightness = self.brightness_override
 
     def current_limit_ma(self):
-        """Budget for the whole clock: USB 2.0 (500 mA) while a computer is connected, else at most 1 A."""
+        """Budget for the whole clock: USB 2.0 (500 mA) while a computer is connected, else at most 1.5 A."""
         if supervisor is not None and supervisor.runtime.usb_connected:
             return min(self.CURRENT_LIMIT_PC_MA, HARD_LIMIT_USB_HOST_MA)
         return min(self.CURRENT_LIMIT_CHARGER_MA, HARD_LIMIT_MA)

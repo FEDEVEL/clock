@@ -67,7 +67,7 @@ it), or on the selected clock with **Run on the selected clock**.
 
 ## Good to know
 - The RTC has a backup battery, so the time is kept without USB power.
-- On a computer's USB port the whole clock stays under 500 mA (USB 2.0); on a charger under 1 A. Very bright settings are dimmed automatically.
+- On a computer's USB port the whole clock stays under 500 mA (USB 2.0); on a charger under 1.5 A (all LEDs white at full brightness draw about 1.1 A). Very bright settings are dimmed automatically.
 - Settings are stored in a power-safe way: unplugging the clock at any moment cannot damage its program.
 - The room temperature is estimated from the sensor in the RTC chip minus the clock's own warmth (within
   about ±0.3 °C on a clock in its box, measured against a thermometer overnight).

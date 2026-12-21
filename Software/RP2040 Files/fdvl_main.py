@@ -359,7 +359,7 @@ def main(slot=""):
     edge = {"sec": None, "until": None}  # waiting for the RTC's new second after a 1 Hz edge
 
     from fdvl_roomtemp import RoomTemp, SETTLE_MS
-    from fdvl_display import led_ma
+    from fdvl_display import led_heat_ma
     room = RoomTemp()
     try:
         saved = rtc.read_room_state()
@@ -372,7 +372,7 @@ def main(slot=""):
         """LED power into the room-temperature model; every 30 s a new estimate for the display."""
         left, right = display.side_units
         units = left + right
-        w = led_ma(units) * 5 / 1000
+        w = led_heat_ma(units) * 5 / 1000
         room.update(w * left / units if units else 0.0, w * right / units if units else 0.0, now)
         if estimate:
             try:
