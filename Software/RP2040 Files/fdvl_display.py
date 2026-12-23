@@ -143,7 +143,9 @@ class Display:
         is the clock's own (light sensor) times 'boost' (alarms breathe up to 3x), and the current
         limit applies as always."""
         text = (text + "    ")[:4]
-        self.set_brightness(min(1.0, self.light_sensor.get_brightness() * boost))
+        self.set_brightness(self.light_sensor.get_brightness())  # a level (fixed levels) or a float (automatic)
+        if self.brightness_override is None:
+            self.brightness = min(1.0, self.brightness * boost)
         for n, ch in enumerate(text):
             for i, on in enumerate(self.text_pattern(ch)):
                 self.pixels1[7 * n + self.SEGMENT_OFFSETS[i]] = color.to_tuple() if on else self.OFF.to_tuple()
@@ -317,8 +319,11 @@ class Display:
                 for col in (color, color2):
                     if col is None:
                         continue
+                    # a trace (under 1/16 of the strongest channel) may go out: Candle's blue of 10 held
+                    # the display at 0.1 in a dark room, whatever the brightness setting (2026-12-23)
+                    trace = max(col.r, col.g, col.b) / 16
                     for c in (col.r, col.g, col.b):
-                        if 0 < c < low:
+                        if trace <= c < low and c > 0:
                             low = c
                 floor = 1.0 / low
                 if b < floor:

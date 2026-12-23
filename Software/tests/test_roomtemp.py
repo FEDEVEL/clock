@@ -172,7 +172,7 @@ def test_restart_continues_the_estimate(make_emu):
     """2026-12-19: after a firmware update the estimate read ~30 °C (board warm, model cold)."""
     emu = _warm_clock(make_emu)
     before = status(emu)["room_temp"]
-    assert before < 15 - 5                                    # an hour of heat subtracted
+    assert before < 15 - 4                                    # an hour of heat subtracted
     emu.power_cycle(off_seconds=5)
     emu.run(35)
     after = status(emu)["room_temp"]

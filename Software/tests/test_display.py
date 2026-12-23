@@ -221,3 +221,32 @@ def test_power_model_matches_the_joulescope_measurements(make_emu):
     assert disp_mod.max_units(50) == 0
     # the room-temperature model keeps the current it was calibrated with
     assert disp_mod.led_heat_ma(1.0) == pytest.approx(17.7, abs=0.1)
+
+
+@pytest.mark.parametrize("screen", ["time", "calendar", "thermometer"])
+def test_brightness_settings_work_on_every_idle_screen(make_emu, screen):
+    # the text screens ignored the fixed levels and ran at full brightness (Robert, 2026-12-23)
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=30000,
+                   settings=settings(idle_screen=screen, auto_brightness=False))
+    emu.run(1)
+    for b in (0.3, 0.04):
+        emu.send({"command": "preview_settings", "bright_brightness": b, "normal_brightness": b, "dark_brightness": b})
+        emu.run(1)
+        assert emu.display.brightness == pytest.approx(b, abs=1e-3)
+    # automatic: one step darker = half as bright
+    emu.send({"command": "preview_settings", "auto_brightness": True, "brightness_offset": 0})
+    emu.run(1)
+    before = emu.display.brightness
+    emu.send({"command": "preview_settings", "auto_brightness": True, "brightness_offset": -1})
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(before / 2, rel=0.05)
+
+
+@pytest.mark.parametrize("color, floor", [("255,103,10", 1 / 103), ("50,100,25", 1 / 25), ("255,25,0", 1 / 25)])
+def test_a_trace_of_color_does_not_block_dimming(make_emu, color, floor):
+    # Candle (blue 10) stayed at 0.1 in a dark room, whatever the slider said (Robert, 2026-12-23)
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=62300,
+                   settings=settings(display_default_color=color, auto_brightness=False, idle_screen="calendar",
+                                     bright_brightness=0.001, normal_brightness=0.001, dark_brightness=0.001))
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(floor, rel=1e-3)
