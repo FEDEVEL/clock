@@ -51,6 +51,7 @@ from fdvl_lightsensor import LightSensor, BrightnessMode
 
 class Display:
     IDLE_SCREEN = "time"   # until the settings are applied
+    CALENDAR_WEEKDAY = "number"
     FAHRENHEIT = False
 
     def update_settings(self, settings: Settings):
@@ -93,6 +94,7 @@ class Display:
         self.TEMP_NEUTRAL_C = settings.temp_color_neutral
         self.TEMP_SPAN_C = settings.temp_color_span
         self.IDLE_SCREEN = settings.idle_screen
+        self.CALENDAR_WEEKDAY = settings.calendar_weekday
         self.FAHRENHEIT = settings.temp_fahrenheit
         self.set_room_temp(self.room_c)
 
@@ -157,6 +159,41 @@ class Display:
         self._remember("text", 0, 0, False, dots, color)
         self._shown_text = text[:2] + (":" if dots else " ") + text[2:]
     SEGMENT_OFFSETS = [3, 4, 6, 0, 1, 2, 5]  # a, b, c, d, e, f, g
+
+    # The outline of the last two digits, clockwise from the top left: (digit, segment). Monday-Sunday are
+    # the first seven; the eighth (top left, vertical) stays dark and marks where the week starts.
+    WEEK_RING = ((2, 0), (3, 0), (3, 1), (3, 2), (3, 3), (2, 3), (2, 4))
+    RING_DIM = 0.2     # the other days, next to today at full color
+
+    def show_week_ring(self, rtc_time, color: ColorSettings):
+        """Calendar with the weekday as a ring (Robert, 2026-12-23): the day of the month, then seven
+        segments, one per day, today bright. Saturday and Sunday in the stopwatch color (each theme picks
+        it to stand apart from the day color); at night everything in the night color."""
+        today = iso_weekday(rtc_time.year, rtc_time.mon, rtc_time.mday) - 1
+        weekend = color if self.is_night(rtc_time.hour, rtc_time.min) else self.STOPWATCH_COLOR
+        self.set_brightness(self.light_sensor.get_brightness())
+        if self.brightness_override is None:
+            # today needs two steps of the LEDs, so the other days can still show at one
+            top = min(max(c.r, c.g, c.b) for c in (color, weekend)) or 255
+            self.brightness = min(1.0, max(self.brightness, self.MIN_BRIGHTNESS, self._floor(color), -(-512 // top) / 256))
+        steps = max(1, int(self.brightness * 256))
+        self.pixels1.fill((0, 0, 0))
+        self.pixels2.fill((0, 0, 0))
+        text = "%2d" % rtc_time.mday
+        for n, ch in enumerate(text):
+            for i, on in enumerate(self.text_pattern(ch)):
+                if on:
+                    self.pixels1[7 * n + self.SEGMENT_OFFSETS[i]] = color.to_tuple()
+        for day, (n, i) in enumerate(self.WEEK_RING):
+            rgb = (weekend if day > 4 else color).to_tuple()
+            if day != today:
+                top = max(rgb) or 1
+                f = min(1.0, max(self.RING_DIM, -(-256 // steps) / top))  # never rounded down to dark
+                rgb = tuple(int(c * f + 0.999) if c == top else int(c * f) for c in rgb)
+            self.pixels1[7 * n + self.SEGMENT_OFFSETS[i]] = rgb
+        self._show(color)
+        self._remember("text", 0, 0, False, False, color)
+        self._shown_text = text + " o%d" % (today + 1)
 
     def __init__(self, pin1, pin2, ticker: Ticker, light_sensor: LightSensor):    
         # Brightness settings
@@ -297,6 +334,22 @@ class Display:
             return min(self.CURRENT_LIMIT_PC_MA, HARD_LIMIT_USB_HOST_MA)
         return min(self.CURRENT_LIMIT_CHARGER_MA, HARD_LIMIT_MA)
 
+    def _floor(self, color, color2=None):
+        """Lowest brightness that still shows these colors. The NeoPixel library works in 256 steps and
+        rounds down: a channel lights only if value * int(brightness * 256) >= 256 (measured 2026-12-23:
+        below 2/256 even 255 is off). The strongest channel must always light, or the display goes black.
+        With KEEP_COLOR_WHEN_DIM the others too (else the color changes, e.g. to pure green), except a
+        trace under 1/16 of the strongest: Candle's blue of 10 held the display at 0.1 in a dark room."""
+        low = 255
+        for col in (color, color2):
+            if col is None:
+                continue
+            top = max(col.r, col.g, col.b)
+            for c in (col.r, col.g, col.b):
+                if 0 < c < low and (c == top or (self.KEEP_COLOR_WHEN_DIM and c >= top / 16)):
+                    low = c
+        return min(1.0, -(-256 // low) / 256)
+
     def _show(self, color, color2=None):
         """Apply the brightness floor and the current limit, then send the frame to the LEDs."""
         b = self.brightness
@@ -313,21 +366,8 @@ class Display:
         elif self.brightness_override is None:
             if b < self.MIN_BRIGHTNESS:
                 b = self.MIN_BRIGHTNESS
-            if self.KEEP_COLOR_WHEN_DIM and color is not None and b > 0:
-                # don't let a used channel round down to 0 (the color would change, e.g. turn pure green)
-                low = 255
-                for col in (color, color2):
-                    if col is None:
-                        continue
-                    # a trace (under 1/16 of the strongest channel) may go out: Candle's blue of 10 held
-                    # the display at 0.1 in a dark room, whatever the brightness setting (2026-12-23)
-                    trace = max(col.r, col.g, col.b) / 16
-                    for c in (col.r, col.g, col.b):
-                        if trace <= c < low and c > 0:
-                            low = c
-                floor = 1.0 / low
-                if b < floor:
-                    b = min(floor, 1.0)
+            if color is not None and b > 0:
+                b = max(b, self._floor(color, color2))
         left = right = 0
         for i in range(len(self.pixels1)):
             r, g, bl = self.pixels1[i]
@@ -436,7 +476,9 @@ class Display:
             self._remember("off")
             return
         color = self.NIGHT_COLOR if self.is_night(rtc_time.hour, rtc_time.min) else self.day_color
-        if mode == "calendar":
+        if mode == "calendar" and self.CALENDAR_WEEKDAY == "ring":
+            self.show_week_ring(rtc_time, color)
+        elif mode == "calendar":
             self.show_text("%2dd%d" % (rtc_time.mday, iso_weekday(rtc_time.year, rtc_time.mon, rtc_time.mday)), color)
         else:
             # the latest estimate, also while it settles (only the color tint waits for that)

@@ -605,6 +605,13 @@
             <option value="off">Off</option>
           </select>
         </div>
+        <div class="setting-row hidden" id="calendarWeekdayRow">
+          <label for="calendar_weekday">Day of the week<span class="hint" data-text="Number: d1 = Monday ... d7 = Sunday. Ring: the outline of the last two digits, clockwise from the top left. Monday and Tuesday on top, Wednesday and Thursday on the right, Friday and Saturday at the bottom, Sunday on the left. Today is bright, the other days are dim, the weekend has the stopwatch's color. The dark segment marks the start of the week."></span></label>
+          <select id="calendar_weekday">
+            <option value="number">Number (d1 - d7)</option>
+            <option value="ring">Ring (today bright)</option>
+          </select>
+        </div>
         <div id="secondaryBlock">
         <div class="setting-row" id="secondaryRow">
           <label>Secondary use as<span class="hint" data-text="With several clocks connected: a timer or stopwatch started on this page runs on every clock ticked for it, and the clock shows it instead of its default use while it runs. If no clock is ticked, it runs on the clock picked at the top. The order of the list at the top decides which clock shows what when more is running than there are clocks."></span></label>
@@ -1439,6 +1446,7 @@
         document.getElementById(id).disabled = !known("clock_name");
       }
       document.getElementById("time_zone").disabled = !known("time_zone");
+      showCalendarWeekday();
       showTimezoneSummary();
       showSecondaryUse();
       if (Array.isArray(settings.alarms)) showAlarms(settings.alarms);
@@ -1529,6 +1537,14 @@
       const p = mx * (1 - sat), q = mx * (1 - sat * f), u = mx * (1 - sat * (1 - f));
       return [[mx, u, p], [q, mx, p], [p, mx, u], [p, q, mx], [u, p, mx], [mx, p, q]][i % 6].map(x => Math.round(x));
     }
+
+    // The weekday style only matters for the calendar, and older firmware does not know it.
+    function showCalendarWeekday() {
+      const known = lastSettings && "calendar_weekday" in lastSettings;
+      document.getElementById("calendarWeekdayRow").classList.toggle("hidden",
+        !known || document.getElementById("idle_screen").value !== "calendar");
+    }
+    document.getElementById("idle_screen").addEventListener("change", showCalendarWeekday);
 
     // Temperatures: the clock works in °C; the page shows °C or °F (temp_fahrenheit, saved on the clock).
     // The two room color fields show the chosen unit; neutralC()/spanC() read them back in °C.
@@ -1791,6 +1807,7 @@
         settings.clock_name = document.getElementById("clock_name").value.trim().slice(0, 20);
         if (known("time_zone")) settings.time_zone = document.getElementById("time_zone").value;
         settings.idle_screen = document.getElementById("idle_screen").value;
+        if (known("calendar_weekday")) settings.calendar_weekday = document.getElementById("calendar_weekday").value;
         settings.clock_features = ["timer", "stopwatch"].filter(f => document.getElementById("feat_" + f).checked);
       }
       if (known("alarms")) settings.alarms = readAlarms();

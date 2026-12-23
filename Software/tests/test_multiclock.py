@@ -1,4 +1,6 @@
 """Several clocks on one PC: name, idle screen (time / calendar / thermometer / off) and feature list."""
+import pytest
+
 from tests.conftest import DT, settings
 
 
@@ -78,3 +80,38 @@ def test_time_zone_choice_is_kept(make_emu):
     emu.run(2)
     assert ask(emu, {"command": "get_settings"}, "settings")["settings"]["time_zone"] == "Asia/Shanghai"
     assert ask(emu, {"command": "set_settings", "time_zone": "x" * 41}, "ok")["ok"] is False
+
+
+RING = [(2, 0), (3, 0), (3, 1), (3, 2), (3, 3), (2, 3), (2, 4)]   # Monday-Sunday: (digit, segment a-f)
+OFFSETS = [3, 4, 6, 0, 1, 2, 5]
+
+
+@pytest.mark.parametrize("raw, level", [(36000, None), (62600, None), (62600, 0.001)])
+def test_week_ring(make_emu, raw, level):
+    """One segment per day: today brightest, the others dim but never dark, the eighth dark (2026-12-23)."""
+    extra = {} if level is None else dict(auto_brightness=False, bright_brightness=level, normal_brightness=level, dark_brightness=level)
+    for mday in range(14, 21):                                 # Monday 14 - Sunday 20 December 2026
+        emu = make_emu(rtc_time=DT(2026, 12, mday, 10, 0, 0), light=raw,
+                       settings=settings(**dict(dict(idle_screen="calendar", calendar_weekday="ring", hw_ldr_pullup_kohm=100,
+                                         auto_brightness=True, display_default_color="255,103,10",
+                                         display_stopwatch_color="0,40,255"), **extra)))
+        emu.run(2)
+        day = mday - 14
+        assert shown(emu)["text"] == "%d o%d" % (mday, day + 1)
+        k = int(emu.display.brightness * 256)
+        px = [tuple(c * k // 256 for c in p) for p in emu.fw("display").pixels1]   # what the LEDs really show
+        levels = [max(px[7 * n + OFFSETS[i]]) for n, i in RING]
+        assert all(0 < v < levels[day] for d, v in enumerate(levels) if d != day), (mday, levels)
+        assert px[7 * 2 + OFFSETS[5]] == (0, 0, 0)              # the start mark
+        assert all(px[7 * n + OFFSETS[6]] == (0, 0, 0) for n in (2, 3))
+        for d, (n, i) in enumerate(RING):
+            r, g, b = px[7 * n + OFFSETS[i]]
+            assert (b > r) == (d > 4)                           # the weekend in its own color
+
+
+def test_week_ring_at_night_has_no_blue(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 12, 19, 22, 0, 0), light=62600,   # 23:00, night color
+                   settings=settings(idle_screen="calendar", calendar_weekday="ring", display_stopwatch_color="0,40,255"))
+    emu.run(2)
+    assert all(p[2] == 0 for p in emu.fw("display").pixels1)
+    assert cmd(emu, dict(settings(calendar_weekday="disco"), command="set_settings"))["ok"] is False

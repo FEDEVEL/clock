@@ -60,6 +60,7 @@ def _flag(json, key, default):
 
 
 IDLE_SCREENS = ("time", "calendar", "thermometer", "off")
+CALENDAR_WEEKDAYS = ("number", "ring")   # "19 d6", or seven segments in a ring with today bright
 CLOCK_FEATURES = ("timer", "stopwatch")
 
 
@@ -165,6 +166,7 @@ class Settings:
         # The page sends the table of offsets for it (set_timezone); the clock itself only keeps the choice.
         self.time_zone = _text(json, "time_zone", "", 40)
         self.idle_screen = _choice(json, "idle_screen", "time", IDLE_SCREENS)
+        self.calendar_weekday = _choice(json, "calendar_weekday", "number", CALENDAR_WEEKDAYS)
         self.clock_features = _features(json, "clock_features")
         # Alarms and reminders (fdvl_alarms): [{"time": "07:00", "days": "1111100", "kind": "alarm", "label": "UP", "on": true}]
         self.alarms = check_alarms(json.get("alarms", []))
@@ -237,6 +239,7 @@ class Settings:
             "clock_name": self.clock_name,
             "time_zone": self.time_zone,
             "idle_screen": self.idle_screen,
+            "calendar_weekday": self.calendar_weekday,
             "clock_features": self.clock_features,
 
             "auto_time_sync": self.auto_time_sync,

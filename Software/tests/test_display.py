@@ -117,7 +117,7 @@ def test_dim_default_color_keeps_its_blue(make_emu):
     """(50,100,25) at 0.02 would show (1,2,0): blue lost, color turns green. The floor keeps blue >= 1."""
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), settings=settings(), light=60000)
     emu.run(1)
-    assert emu.display.brightness == pytest.approx(1 / 25)
+    assert emu.display.brightness == pytest.approx(11 / 256)   # 25 * 11 >= 256: one step of the LEDs
     assert int(25 * emu.display.brightness + 1e-9) >= 1
 
 
@@ -229,7 +229,7 @@ def test_brightness_settings_work_on_every_idle_screen(make_emu, screen):
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=30000,
                    settings=settings(idle_screen=screen, auto_brightness=False))
     emu.run(1)
-    for b in (0.3, 0.04):
+    for b in (0.3, 0.06):
         emu.send({"command": "preview_settings", "bright_brightness": b, "normal_brightness": b, "dark_brightness": b})
         emu.run(1)
         assert emu.display.brightness == pytest.approx(b, abs=1e-3)
@@ -242,7 +242,7 @@ def test_brightness_settings_work_on_every_idle_screen(make_emu, screen):
     assert emu.display.brightness == pytest.approx(before / 2, rel=0.05)
 
 
-@pytest.mark.parametrize("color, floor", [("255,103,10", 1 / 103), ("50,100,25", 1 / 25), ("255,25,0", 1 / 25)])
+@pytest.mark.parametrize("color, floor", [("255,103,10", 3 / 256), ("50,100,25", 11 / 256), ("255,25,0", 11 / 256)])
 def test_a_trace_of_color_does_not_block_dimming(make_emu, color, floor):
     # Candle (blue 10) stayed at 0.1 in a dark room, whatever the slider said (Robert, 2026-12-23)
     emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=62300,
@@ -250,3 +250,15 @@ def test_a_trace_of_color_does_not_block_dimming(make_emu, color, floor):
                                      bright_brightness=0.001, normal_brightness=0.001, dark_brightness=0.001))
     emu.run(1)
     assert emu.display.brightness == pytest.approx(floor, rel=1e-3)
+
+
+def test_no_color_goes_black_when_dim(make_emu):
+    # the LED library rounds down in 256 steps: 0.0067 was black on the real clock (measured 2026-12-23)
+    for color in ("255,103,10", "0,120,40", "20,0,0"):
+        for keep in (True, False):
+            emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=62300,
+                           settings=settings(display_default_color=color, auto_brightness=False, keep_color_when_dim=keep,
+                                             bright_brightness=0.001, normal_brightness=0.001, dark_brightness=0.001))
+            emu.run(1)
+            top = max(int(c) for c in color.split(","))
+            assert top * int(emu.display.brightness * 256) >= 256, (color, keep, emu.display.brightness)

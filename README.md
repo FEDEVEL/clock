@@ -40,7 +40,7 @@ talks to the clock over USB. (The same page is in the repository: `Software/RP20
 On the page you can:
 - **Control** the clock: start, stop and reset the timer and the stopwatch, show the clock, timer or stopwatch;
 - **This clock**: give it a name, choose what it shows when nothing runs (**Default use**: time, calendar
-  "19 d6", room temperature, or off), and its own **time zone** (e.g. China time on a second clock);
+  "19 d6" or with the weekday as a ring of segments, room temperature, or off), and its own **time zone** (e.g. China time on a second clock);
 - **Alarms and reminders** (up to 8): every day, on chosen days, or once (then switched off or deleted).
   An alarm beeps and breathes amber for up to a minute: a short press of any button snoozes for 5 minutes,
   a 2 s hold stops it. A reminder beeps twice. A short label (up to 4 characters) can be shown;
