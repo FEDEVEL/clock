@@ -82,7 +82,7 @@ def test_time_zone_choice_is_kept(make_emu):
     assert ask(emu, {"command": "set_settings", "time_zone": "x" * 41}, "ok")["ok"] is False
 
 
-RING = [(2, 0), (3, 0), (3, 1), (3, 2), (3, 3), (2, 3), (2, 4)]   # Monday-Sunday: (digit, segment a-f)
+RING = [(2, 4), (2, 5), (2, 0), (3, 0), (3, 1), (3, 2), (3, 3)]   # Monday-Sunday: (digit, segment a-f)
 OFFSETS = [3, 4, 6, 0, 1, 2, 5]
 
 
@@ -102,7 +102,7 @@ def test_week_ring(make_emu, raw, level):
         px = [tuple(c * k // 256 for c in p) for p in emu.fw("display").pixels1]   # what the LEDs really show
         levels = [max(px[7 * n + OFFSETS[i]]) for n, i in RING]
         assert all(0 < v < levels[day] for d, v in enumerate(levels) if d != day), (mday, levels)
-        assert px[7 * 2 + OFFSETS[5]] == (0, 0, 0)              # the start mark
+        assert px[7 * 2 + OFFSETS[3]] == (0, 0, 0)              # the start mark
         assert all(px[7 * n + OFFSETS[6]] == (0, 0, 0) for n in (2, 3))
         for d, (n, i) in enumerate(RING):
             r, g, b = px[7 * n + OFFSETS[i]]

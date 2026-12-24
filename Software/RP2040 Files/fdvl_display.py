@@ -160,9 +160,9 @@ class Display:
         self._shown_text = text[:2] + (":" if dots else " ") + text[2:]
     SEGMENT_OFFSETS = [3, 4, 6, 0, 1, 2, 5]  # a, b, c, d, e, f, g
 
-    # The outline of the last two digits, clockwise from the top left: (digit, segment). Monday-Sunday are
-    # the first seven; the eighth (top left, vertical) stays dark and marks where the week starts.
-    WEEK_RING = ((2, 0), (3, 0), (3, 1), (3, 2), (3, 3), (2, 3), (2, 4))
+    # The outline of the last two digits, clockwise from the lower left, like a speedometer: (digit, segment).
+    # Monday-Sunday are the first seven; the eighth (bottom left) stays dark and marks where the week starts.
+    WEEK_RING = ((2, 4), (2, 5), (2, 0), (3, 0), (3, 1), (3, 2), (3, 3))
     RING_DIM = 0.2     # the other days, next to today at full color
 
     def show_week_ring(self, rtc_time, color: ColorSettings):
