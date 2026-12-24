@@ -718,8 +718,12 @@
           <span><span class="note">darker</span> <input type="range" min="-3" max="3" step="0.5" id="brightness_offset"> <span class="note">brighter</span></span>
         </div>
         <div class="setting-row">
-          <label for="min_brightness">Minimum brightness (0 - 1)<span class="hint" data-text="The clock never gets dimmer than this, even in a dark room. Raise it if the digits are too dim to read at night."></span></label>
-          <input type="number" step="0.005" min="0" max="1" id="min_brightness">
+          <label for="min_brightness">Minimum<span class="hint" data-text="The clock never gets darker than this, even in a dark room. While you move the slider the clock shows exactly this minimum, so try it in the dark."></span></label>
+          <span><span class="note" id="min_brightness_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness"></span>
+        </div>
+        <div class="setting-row">
+          <label for="min_brightness_night">Minimum at night<span class="hint" data-text="The same for the hours set in Night time, so the clock can be darker (or brighter) while you sleep. While you move the slider the clock shows it in the night color."></span></label>
+          <span><span class="note" id="min_brightness_night_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness_night"></span>
         </div>
       </details>
 
@@ -1093,15 +1097,40 @@
 
     // Brightness: moving a slider or changing a level shows it on the clock at once (preview_settings,
     // not saved). Ends like the color preview: Save, closing Brightness, disconnect or 2 minutes.
-    const BRIGHTNESS_IDS = ["auto_brightness", "brightness_offset", "min_brightness",
+    const BRIGHTNESS_IDS = ["auto_brightness", "brightness_offset", "min_brightness", "min_brightness_night",
                             "bright_brightness", "normal_brightness", "dark_brightness", "off_brightness"];
+    // Minimum brightness sliders: the LEDs have 256 steps and the first ones are what matters at night, so
+    // the slider picks from this list. A little over the step, so rounding never lands on the one below.
+    // A saved value is only replaced when its slider is moved.
+    const MIN_IDS = ["min_brightness", "min_brightness_night"];
+    const MIN_STEPS = [0, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 52, 64, 90, 128, 180, 256];
+    const minSaved = {};
+    function minValue(id) {
+      const i = Number(document.getElementById(id).value);
+      if (minSaved[id] && minSaved[id].i === i) return minSaved[id].value;
+      return MIN_STEPS[i] === 0 ? 0 : Math.min(1, Math.round((MIN_STEPS[i] + 0.2) / 256 * 10000) / 10000);
+    }
+    function showMinText(id) {
+      const v = minValue(id) * 100;
+      document.getElementById(id + "_text").textContent = v === 0 ? "none" : (v < 10 ? v.toFixed(1) : v.toFixed(0)) + " %";
+    }
+    function setMinSlider(id, value) {
+      let i = 0;
+      MIN_STEPS.forEach((s, n) => { if (Math.abs(s - value * 256) < Math.abs(MIN_STEPS[i] - value * 256)) i = n; });
+      minSaved[id] = { i, value };
+      document.getElementById(id).value = i;
+      showMinText(id);
+    }
+    MIN_IDS.forEach(id => document.getElementById(id).addEventListener("input", () => showMinText(id)));
     let brightPreviewTimer = null, brightSendTimer = null;
-    function previewBrightness() {
+    function previewBrightness(e) {
+      const minimum = { min_brightness: "day", min_brightness_night: "night" }[e.target.id];
       if (!writer || !lastSettings || !("brightness_offset" in lastSettings)) return;
       clearTimeout(brightSendTimer);
       brightSendTimer = setTimeout(() => {
         const all = collectSettings(), obj = { command: "preview_settings" };
         BRIGHTNESS_IDS.forEach(id => { if (id in all) obj[id] = all[id]; });
+        if (minimum && "min_brightness_night" in lastSettings) obj.show_minimum = minimum;
         request(obj);
       }, 120);
       clearTimeout(brightPreviewTimer);
@@ -1431,9 +1460,10 @@
         document.getElementById("wake_time").value =
           String(settings.wake_hour).padStart(2, "0") + ":" + String(settings.wake_minute).padStart(2, "0");
       }
+      MIN_IDS.forEach(id => setMinSlider(id, id in settings ? settings[id] : settings.min_brightness || 0));
       // controls the clock's firmware does not know about (older firmware) are disabled
       const known = id => id in settings;
-      for (const id of ["wake_enabled", "wake_color", "min_brightness", "auto_time_sync",
+      for (const id of ["wake_enabled", "wake_color", "min_brightness", "min_brightness_night", "auto_time_sync",
                         "current_limit_pc_ma", "current_limit_charger_ma", "keep_color_when_dim",
                         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "logging_enabled",
                         "bedtime_enabled", "bedtime_window_minutes", "auto_brightness", "brightness_offset",
@@ -1780,7 +1810,7 @@
         "bright_brightness", "normal_brightness", "dark_brightness", "off_brightness",
         "night_color_hours_start", "night_color_minutes_start", "night_color_hours_end", "night_color_minutes_end",
         "dst_mode",
-        "min_brightness", "current_limit_pc_ma", "current_limit_charger_ma",
+        "current_limit_pc_ma", "current_limit_charger_ma",
         "wake_window_minutes", "wake_hold_minutes", "hw_ldr_pullup_kohm", "bedtime_window_minutes",
         "brightness_offset", "temp_color_neutral", "temp_color_span", "chime_volume"
       ];
@@ -1792,6 +1822,7 @@
         const value = parseFloat(document.getElementById(id).value);
         settings[id] = isNaN(value) ? 0 : value;
       });
+      MIN_IDS.filter(known).forEach(id => { settings[id] = minValue(id); });
       checkboxIds.filter(known).forEach(id => {
         settings[id] = document.getElementById(id).checked;
       });

@@ -1,4 +1,5 @@
 # fdvl_display.py
+import time
 import neopixel # type: ignore
 
 try:
@@ -49,6 +50,9 @@ from fdvl_rtc import RTCTime
 from fdvl_ticker import Ticker
 from fdvl_lightsensor import LightSensor, BrightnessMode
 
+MINIMUM_PREVIEW_S = 130   # the page ends its preview after 120 s
+
+
 class Display:
     IDLE_SCREEN = "time"   # until the settings are applied
     CALENDAR_WEEKDAY = "number"
@@ -79,6 +83,7 @@ class Display:
         self.HOUR_LEADING_ZERO = settings.hour_leading_zero
 
         self.MIN_BRIGHTNESS = settings.min_brightness
+        self.MIN_BRIGHTNESS_NIGHT = settings.min_brightness_night
         self.KEEP_COLOR_WHEN_DIM = settings.keep_color_when_dim
         self.CURRENT_LIMIT_PC_MA = settings.current_limit_pc_ma
         self.CURRENT_LIMIT_CHARGER_MA = settings.current_limit_charger_ma
@@ -175,7 +180,7 @@ class Display:
         if self.brightness_override is None:
             # today needs two steps of the LEDs, so the other days can still show at one
             top = min(max(c.r, c.g, c.b) for c in (color, weekend)) or 255
-            self.brightness = min(1.0, max(self.brightness, self.MIN_BRIGHTNESS, self._floor(color), -(-512 // top) / 256))
+            self.brightness = min(1.0, max(self._at_least_minimum(self.brightness), self._floor(color), -(-512 // top) / 256))
         steps = max(1, int(self.brightness * 256))
         self.pixels1.fill((0, 0, 0))
         self.pixels2.fill((0, 0, 0))
@@ -221,6 +226,10 @@ class Display:
         self.OFF = ColorSettings(r = 0, g = 0, b = 0)
         self.DOTS_ALWAYS_ON = False
         self.MIN_BRIGHTNESS = 0
+        self.MIN_BRIGHTNESS_NIGHT = 0
+        self.night = False            # inside the night hours (set by the main loop)
+        self.minimum_preview = None   # "day" / "night": show that minimum now (see preview_minimum)
+        self.minimum_preview_end = 0
         self.KEEP_COLOR_WHEN_DIM = True
         self.CURRENT_LIMIT_PC_MA = 400
         self.CURRENT_LIMIT_CHARGER_MA = 900
@@ -334,6 +343,21 @@ class Display:
             return min(self.CURRENT_LIMIT_PC_MA, HARD_LIMIT_USB_HOST_MA)
         return min(self.CURRENT_LIMIT_CHARGER_MA, HARD_LIMIT_MA)
 
+    def preview_minimum(self, which):
+        """The setup page while a minimum brightness slider moves: show the "day" or "night" minimum
+        itself (the night one in the night color), whatever the room light and the hour. None ends it;
+        it also ends by itself, in case the page disappears."""
+        self.minimum_preview = which
+        self.minimum_preview_end = time.monotonic() + MINIMUM_PREVIEW_S
+
+    def _at_least_minimum(self, b):
+        """The user's minimum brightness: one for the day, one for the night hours."""
+        if self.minimum_preview is not None:
+            if time.monotonic() < self.minimum_preview_end:
+                return self.MIN_BRIGHTNESS_NIGHT if self.minimum_preview == "night" else self.MIN_BRIGHTNESS
+            self.minimum_preview = None
+        return max(b, self.MIN_BRIGHTNESS_NIGHT if self.night else self.MIN_BRIGHTNESS)
+
     def _floor(self, color, color2=None):
         """Lowest brightness that still shows these colors. The NeoPixel library works in 256 steps and
         rounds down: a channel lights only if value * int(brightness * 256) >= 256 (measured 2026-12-23:
@@ -364,8 +388,7 @@ class Display:
                     self.pixels2[i - self.NUM_LEDS_CHAIN1] = rgb
             b = 1.0 if self.brightness_override is None else self.brightness_override
         elif self.brightness_override is None:
-            if b < self.MIN_BRIGHTNESS:
-                b = self.MIN_BRIGHTNESS
+            b = self._at_least_minimum(b)
             if color is not None and b > 0:
                 b = max(b, self._floor(color, color2))
         left = right = 0
@@ -580,6 +603,8 @@ class Display:
 
     def is_night(self, hours, minutes):
         """True if hours:minutes is inside the night color window (which may cross midnight)."""
+        if self.minimum_preview is not None:
+            return self.minimum_preview == "night"
         now = hours * 60 + minutes
         start = self.NIGHT_COLOR_HOURS_START * 60 + self.NIGHT_COLOR_MINUTES_START
         end = self.NIGHT_COLOR_HOURS_END * 60 + self.NIGHT_COLOR_MINUTES_END

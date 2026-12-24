@@ -262,3 +262,45 @@ def test_no_color_goes_black_when_dim(make_emu):
             emu.run(1)
             top = max(int(c) for c in color.split(","))
             assert top * int(emu.display.brightness * 256) >= 256, (color, keep, emu.display.brightness)
+
+
+def test_minimum_brightness_day_and_night(make_emu):
+    """Never darker than the user's minimum; the night hours have their own (Robert, 2026-12-24)."""
+    dark = dict(min_brightness=0.1, min_brightness_night=0.02, auto_brightness=True, brightness_offset=-3,
+                night_color_hours_start=22, night_color_minutes_start=0, night_color_hours_end=5, night_color_minutes_end=0)
+    for screen in ("time", "calendar", "thermometer"):
+        for utc, want in ((12, 0.1), (22, 0.02)):            # local time = one hour later
+            emu = make_emu(rtc_time=DT(2026, 1, 10, utc, 30), settings=settings(idle_screen=screen, **dark), light=63300)
+            emu.run(2)
+            assert emu.display.brightness == pytest.approx(want), (screen, utc)
+    emu.send({"command": "preview_settings", "min_brightness_night": 0.3})
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(0.3)
+
+
+def test_minimum_at_night_defaults_to_the_minimum(make_emu):
+    old = settings(min_brightness=0.07)
+    old.pop("min_brightness_night", None)
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 22, 30), settings=old, light=63300)
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(0.07)
+
+
+def test_minimum_preview_shows_it_in_daylight(make_emu):
+    emu = make_emu(rtc_time=DT(2026, 1, 10, 12, 0), light=2000,
+                   settings=settings(auto_brightness=True, display_night_color="255,0,0", display_default_color="0,120,40"))
+    emu.run(2)
+    before = emu.display.brightness
+    assert before > 0.2
+    emu.send({"command": "preview_settings", "min_brightness_night": 0.02, "show_minimum": "night"})
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(0.02) and emu.display.color == (255, 0, 0)
+    emu.send({"command": "preview_settings", "min_brightness": 0.05, "show_minimum": "day"})
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(0.05) and emu.display.color == (0, 120, 40)
+    emu.send({"command": "preview_settings", "end": True})
+    emu.run(1)
+    assert emu.display.brightness == pytest.approx(before, rel=0.1)
+    emu.send({"command": "preview_settings", "show_minimum": "night"})   # the page disappears: ends by itself
+    emu.run(135)
+    assert emu.display.color == (0, 120, 40) and emu.display.brightness == pytest.approx(before, rel=0.1)

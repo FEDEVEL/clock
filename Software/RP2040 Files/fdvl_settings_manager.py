@@ -125,6 +125,8 @@ class Settings:
 
         # Brightness floor and LED current limit (see fdvl_display.Display._show)
         self.min_brightness = _number(json, "min_brightness", 0, 0, 1)
+        # ... during the night hours; settings from before it existed keep their one minimum
+        self.min_brightness_night = _number(json, "min_brightness_night", self.min_brightness, 0, 1)
         self.keep_color_when_dim = _flag(json, "keep_color_when_dim", True)
         # Automatic brightness: follows the room light smoothly (fdvl_lightsensor.AUTO_CURVE) instead of
         # the three levels; brightness_offset shifts it in doublings (+1 = twice as bright)
@@ -212,6 +214,7 @@ class Settings:
             "dst_mode": self.dst_mode,
 
             "min_brightness": self.min_brightness,
+            "min_brightness_night": self.min_brightness_night,
             "keep_color_when_dim": self.keep_color_when_dim,
             "auto_brightness": self.auto_brightness,
             "brightness_offset": self.brightness_offset,
@@ -477,6 +480,7 @@ class SettingsManager:
                 new_settings = Settings(merged)  # raises ValueError if anything is invalid
                 # the USB ports are set up by boot.py, so this one needs a restart
                 restart = new_settings.developer_mode != self.loaded_settings.developer_mode
+                self.display.preview_minimum(None)
                 self.loaded_settings = new_settings
                 self.apply_settings()
                 try:
@@ -495,6 +499,10 @@ class SettingsManager:
             elif cmd == "preview_settings":
                 # Try settings without saving them (the setup page while a slider moves):
                 # {"command": "preview_settings", "brightness_offset": 1} or {"command": "preview_settings", "end": true}
+                # "show_minimum": "day" / "night" shows that minimum brightness itself
+                which = data.get("show_minimum")
+                if which not in (None, "day", "night"):
+                    raise ValueError("show_minimum must be day or night")
                 if data.get("end"):
                     self.apply_settings()  # back to the saved settings
                 else:
@@ -507,6 +515,7 @@ class SettingsManager:
                         self.apply_settings()
                     finally:
                         self.loaded_settings = saved
+                self.display.preview_minimum(None if data.get("end") else which)
                 self.reply({"ok": True, "command": cmd})
 
             elif cmd in self.extra_commands:

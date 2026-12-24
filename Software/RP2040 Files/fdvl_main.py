@@ -293,6 +293,7 @@ def main(slot=""):
     # frame, so everything that is not needed for it is set up after this.
     rtc.update(now_ms(), force=True)
     first_time = rtc.get_adjusted_time()
+    display.night = first_time is not None and display.is_night(first_time.hour, first_time.min)
     if first_time is None:
         display.show_no_time()
     else:
@@ -425,7 +426,9 @@ def main(slot=""):
             which = chimes.update(rtc.get_adjusted_time())
             if which:
                 events.add("chime", which=which)
-        alarms.update(rtc.get_adjusted_time())
+        t = rtc.get_adjusted_time()
+        display.night = t is not None and display.is_night(t.hour, t.min)  # which minimum brightness counts
+        alarms.update(t)
         buzzer.update()
         button_handler.update()
 
