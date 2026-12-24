@@ -519,6 +519,9 @@
       .alert { background: #14243f; border-color: #4f8cf0; color: #bcd3ff; }
       #eventList { background: #12151a; }
     }
+    .slider { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; white-space: nowrap; }
+    .slider .note { margin: 0; }
+    .slider input[type="range"] { width: 130px; margin: 0; }
   </style>
 </head>
 <body>
@@ -715,15 +718,15 @@
         </div>
         <div class="setting-row">
           <label for="brightness_offset">Darker / brighter<span class="hint" data-text="Shifts the automatic brightness in every light. Each step to the right is twice as bright, each step to the left half as bright."></span></label>
-          <span><span class="note">darker</span> <input type="range" min="-3" max="3" step="0.5" id="brightness_offset"> <span class="note">brighter</span></span>
+          <span class="slider"><span class="note">darker</span> <input type="range" min="-3" max="3" step="0.5" id="brightness_offset"> <span class="note">brighter</span></span>
         </div>
         <div class="setting-row">
           <label for="min_brightness">Minimum<span class="hint" data-text="The clock never gets darker than this, even in a dark room. While you move the slider the clock shows exactly this minimum, so try it in the dark."></span></label>
-          <span><span class="note" id="min_brightness_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness"></span>
+          <span class="slider"><span class="note" id="min_brightness_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness"></span>
         </div>
         <div class="setting-row">
           <label for="min_brightness_night">Minimum at night<span class="hint" data-text="The same for the hours set in Night time, so the clock can be darker (or brighter) while you sleep. While you move the slider the clock shows it in the night color."></span></label>
-          <span><span class="note" id="min_brightness_night_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness_night"></span>
+          <span class="slider"><span class="note" id="min_brightness_night_text"></span> <input type="range" min="0" max="19" step="1" id="min_brightness_night"></span>
         </div>
       </details>
 
